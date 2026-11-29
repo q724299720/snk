@@ -411,3 +411,13 @@
 - Saving while a replacement image is still uploading must be blocked.
 - Backend update replaces the complete image list for the record after owner validation.
 - Record create and edit must normalize selected device media to `image/jpeg` before calling `POST /api/upload/image`, so HEIC/WEBP/PNG gallery formats do not fail server-side thumbnail generation.
+
+## Local-First Repurchase Refactor Addendum (2026-11-29)
+
+- Backend V11 migration adds `verdict`, `quick_tags`, `updated_at`, `idx_food_records_user_updated_at`, and `idx_food_items_search_blob_trgm`; `FoodRecordRepository` uses `@EntityGraph` to eliminate N+1 queries; `/uploads/**` sets 30-day immutable cache headers.
+- Backend adds `GET /api/records/sync` and `POST /api/records/quick`, plus batch public comment summaries (`commentCount`, `latestComment`).
+- Android upgrades Room to v3 (`cached_food_records`), restores cached anonymous `userId` immediately on launch for zero-blocking startup, configures Coil disk/memory caching, and refactors UI into 3 tabs (`零食本` / `发现` / `我的`) with 0ms local repurchase search, single-page `极速记一笔`, and `零食档案` history timeline.
+
+| Date | Author | Scope | Reason |
+| --- | --- | --- | --- |
+| 2026-11-29 | Antigravity | Full-stack Local-First repurchase lookup & 5-second quick record refactor | Solve slow startup/search, home screen clutter, and multi-step manual entry friction |

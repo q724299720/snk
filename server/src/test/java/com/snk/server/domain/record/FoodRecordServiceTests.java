@@ -6,6 +6,9 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.snk.server.domain.food.CreateManualFoodItemCommand;
+import com.snk.server.domain.food.FoodSearchItem;
+import com.snk.server.domain.food.ManualFoodItemService;
 import com.snk.server.infrastructure.persistence.food.FoodItemEntity;
 import com.snk.server.infrastructure.persistence.food.FoodItemRepository;
 import com.snk.server.infrastructure.persistence.record.FoodRecordEntity;
@@ -47,6 +50,9 @@ class FoodRecordServiceTests {
 
 	@Mock
 	private FoodItemRepository foodItemRepository;
+
+	@Mock
+	private ManualFoodItemService manualFoodItemService;
 
 	@InjectMocks
 	private FoodRecordService foodRecordService;
@@ -475,6 +481,105 @@ class FoodRecordServiceTests {
 		}
 
 		throw new AssertionError("Expected deleting an already deleted record to be rejected.");
+	}
+
+	@Test
+	void shouldQuickCreateNewSnackAndRecordInSingleTransaction() throws Exception {
+		UserEntity user = new UserEntity();
+		setUserId(user, 100L);
+
+		FoodItemEntity createdFood = new FoodItemEntity();
+		setFoodItemId(createdFood, 300L);
+		createdFood.setName("乐事青柠味薯片");
+		createdFood.setItemType("packaged_product");
+		createdFood.setCategory("snack");
+		createdFood.setBrand("乐事");
+
+		when(userRepository.findById(100L)).thenReturn(Optional.of(user));
+		when(manualFoodItemService.createPendingItem(any(CreateManualFoodItemCommand.class))).thenReturn(
+			new FoodSearchItem(300L, "乐事青柠味薯片", "packaged_product", "snack", null, "乐事", null, null, null, "pending")
+		);
+		when(foodItemRepository.findById(300L)).thenReturn(Optional.of(createdFood));
+		when(foodRecordRepository.save(any(FoodRecordEntity.class))).thenAnswer(invocation -> {
+			FoodRecordEntity entity = invocation.getArgument(0);
+			setRecordId(entity, 10L);
+			setCreatedAt(entity, OffsetDateTime.parse("2026-11-29T10:00:00Z"));
+			return entity;
+		});
+
+		FoodRecordHistoryItem item = foodRecordService.quickCreateRecord(
+			new QuickRecordCreateCommand(
+				100L,
+				null,
+				"乐事青柠味薯片",
+				"乐事",
+				null,
+				null,
+				null,
+				null,
+				false,
+				(short) 5,
+				"repurchase",
+				List.of("酥脆", "不腻"),
+				"酸爽开胃",
+				new java.math.BigDecimal("5.90"),
+				"盒马",
+				OffsetDateTime.parse("2026-11-29T10:00:00Z"),
+				List.of(
+					new FoodRecordImageValue(
+						"https://snk.qiuxinmin.cn/uploads/records/lime.jpg",
+						"https://snk.qiuxinmin.cn/uploads/records/lime-thumb.jpg"
+					)
+				)
+			)
+		);
+
+		assertThat(item.id()).isEqualTo(10L);
+		assertThat(item.foodItemId()).isEqualTo(300L);
+		assertThat(item.foodName()).isEqualTo("乐事青柠味薯片");
+		assertThat(item.verdict()).isEqualTo("repurchase");
+		assertThat(item.quickTags()).containsExactly("酥脆", "不腻");
+		assertThat(item.price()).isEqualByComparingTo("5.90");
+		assertThat(item.location()).isEqualTo("盒马");
+		assertThat(createdFood.getCoverImageUrl())
+			.isEqualTo("https://snk.qiuxinmin.cn/uploads/records/lime-thumb.jpg");
+	}
+
+	@Test
+	void shouldSyncRecordsIncrementallyWithDeletedIds() throws Exception {
+		UserEntity user = new UserEntity();
+		setUserId(user, 100L);
+		FoodItemEntity foodItem = new FoodItemEntity();
+		setFoodItemId(foodItem, 200L);
+		foodItem.setName("乐事黄瓜味");
+		foodItem.setItemType("packaged_product");
+		foodItem.setCategory("snack");
+
+		FoodRecordEntity active = createRecordEntity(user, foodItem);
+		setRecordId(active, 11L);
+		active.setVerdict("repurchase");
+		active.setQuickTags("酥脆,不腻");
+		active.setUpdatedAt(OffsetDateTime.parse("2026-11-29T10:05:00Z"));
+
+		FoodRecordEntity deleted = createRecordEntity(user, foodItem);
+		setRecordId(deleted, 12L);
+		deleted.setDeletedAt(OffsetDateTime.parse("2026-11-29T10:06:00Z"));
+		deleted.setUpdatedAt(OffsetDateTime.parse("2026-11-29T10:06:00Z"));
+
+		OffsetDateTime since = OffsetDateTime.parse("2026-11-29T10:00:00Z");
+		when(foodRecordRepository.findByUser_IdAndUpdatedAtAfterOrderByUpdatedAtAsc(eq(100L), eq(since), any()))
+			.thenReturn(List.of(active, deleted));
+		when(foodRecordImageRepository.findByRecord_IdInOrderByCreatedAtAsc(List.of(11L)))
+			.thenReturn(List.of());
+
+		FoodRecordSyncResult syncResult = foodRecordService.syncRecords(100L, since, 200);
+
+		assertThat(syncResult.records()).hasSize(1);
+		assertThat(syncResult.records().getFirst().id()).isEqualTo(11L);
+		assertThat(syncResult.records().getFirst().verdict()).isEqualTo("repurchase");
+		assertThat(syncResult.records().getFirst().quickTags()).containsExactly("酥脆", "不腻");
+		assertThat(syncResult.deletedIds()).containsExactly(12L);
+		assertThat(syncResult.hasMore()).isFalse();
 	}
 
 	private FoodRecordEntity createRecordEntity(UserEntity user, FoodItemEntity foodItem) throws Exception {

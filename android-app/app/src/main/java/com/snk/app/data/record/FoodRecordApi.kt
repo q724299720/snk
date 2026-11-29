@@ -7,10 +7,10 @@ import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Multipart
-import retrofit2.http.Path
 import retrofit2.http.POST
-import retrofit2.http.Part
 import retrofit2.http.PUT
+import retrofit2.http.Part
+import retrofit2.http.Path
 import retrofit2.http.Query
 
 interface FoodRecordApi {
@@ -21,6 +21,13 @@ interface FoodRecordApi {
         @Query("limit") limit: Int = 20,
     ): List<FoodRecordHistoryResponse>
 
+    @GET("/api/records/sync")
+    suspend fun syncRecords(
+        @Query("userId") userId: Long,
+        @Query("since") since: String? = null,
+        @Query("limit") limit: Int = 200,
+    ): FoodRecordSyncResponse
+
     @GET("/api/records/public")
     suspend fun listPublicRecords(
         @Query("limit") limit: Int = 10,
@@ -30,6 +37,11 @@ interface FoodRecordApi {
     suspend fun createRecord(
         @Body request: CreateFoodRecordRequest,
     ): FoodRecordResponse
+
+    @POST("/api/records/quick")
+    suspend fun quickCreateRecord(
+        @Body request: QuickCreateFoodRecordRequest,
+    ): FoodRecordHistoryResponse
 
     @PUT("/api/records/{recordId}")
     suspend fun updateRecord(
@@ -83,6 +95,50 @@ data class CreateFoodRecordRequest(
     val comment: String? = null,
     @SerialName("images")
     val images: List<FoodRecordImageRequest> = emptyList(),
+    @SerialName("verdict")
+    val verdict: String? = null,
+    @SerialName("quickTags")
+    val quickTags: List<String> = emptyList(),
+    @SerialName("price")
+    val price: Double? = null,
+    @SerialName("location")
+    val location: String? = null,
+)
+
+@Serializable
+data class QuickCreateFoodRecordRequest(
+    @SerialName("userId")
+    val userId: Long,
+    @SerialName("foodItemId")
+    val foodItemId: Long? = null,
+    @SerialName("foodName")
+    val foodName: String? = null,
+    @SerialName("foodBrand")
+    val foodBrand: String? = null,
+    @SerialName("foodItemType")
+    val foodItemType: String? = null,
+    @SerialName("foodCategory")
+    val foodCategory: String? = null,
+    @SerialName("foodSubcategory")
+    val foodSubcategory: String? = null,
+    @SerialName("sourceType")
+    val sourceType: String? = null,
+    @SerialName("isPublic")
+    val isPublic: Boolean = false,
+    @SerialName("rating")
+    val rating: Int,
+    @SerialName("verdict")
+    val verdict: String? = null,
+    @SerialName("quickTags")
+    val quickTags: List<String> = emptyList(),
+    @SerialName("comment")
+    val comment: String? = null,
+    @SerialName("price")
+    val price: Double? = null,
+    @SerialName("location")
+    val location: String? = null,
+    @SerialName("images")
+    val images: List<FoodRecordImageRequest> = emptyList(),
 )
 
 @Serializable
@@ -105,6 +161,14 @@ data class UpdateFoodRecordRequest(
     val isPublic: Boolean,
     @SerialName("images")
     val images: List<FoodRecordImageRequest> = emptyList(),
+    @SerialName("verdict")
+    val verdict: String? = null,
+    @SerialName("quickTags")
+    val quickTags: List<String>? = null,
+    @SerialName("price")
+    val price: Double? = null,
+    @SerialName("location")
+    val location: String? = null,
 )
 
 @Serializable
@@ -163,16 +227,42 @@ data class FoodRecordHistoryResponse(
     val isPublic: Boolean,
     @SerialName("rating")
     val rating: Int,
+    @SerialName("verdict")
+    val verdict: String? = null,
+    @SerialName("quickTags")
+    val quickTags: List<String> = emptyList(),
     @SerialName("comment")
     val comment: String? = null,
+    @SerialName("price")
+    val price: Double? = null,
+    @SerialName("location")
+    val location: String? = null,
     @SerialName("likeCount")
     val likeCount: Int = 0,
+    @SerialName("commentCount")
+    val commentCount: Int = 0,
+    @SerialName("latestComment")
+    val latestComment: String? = null,
     @SerialName("recordTime")
     val recordTime: String,
     @SerialName("createdAt")
     val createdAt: String,
+    @SerialName("updatedAt")
+    val updatedAt: String? = null,
     @SerialName("images")
     val images: List<FoodRecordImageResponse> = emptyList(),
+)
+
+@Serializable
+data class FoodRecordSyncResponse(
+    @SerialName("records")
+    val records: List<FoodRecordHistoryResponse> = emptyList(),
+    @SerialName("deletedIds")
+    val deletedIds: List<Long> = emptyList(),
+    @SerialName("serverTime")
+    val serverTime: String,
+    @SerialName("hasMore")
+    val hasMore: Boolean = false,
 )
 
 @Serializable
@@ -189,14 +279,24 @@ data class FoodRecordResponse(
     val isPublic: Boolean,
     @SerialName("rating")
     val rating: Int,
+    @SerialName("verdict")
+    val verdict: String? = null,
+    @SerialName("quickTags")
+    val quickTags: List<String> = emptyList(),
     @SerialName("comment")
     val comment: String? = null,
+    @SerialName("price")
+    val price: Double? = null,
+    @SerialName("location")
+    val location: String? = null,
     @SerialName("likeCount")
     val likeCount: Int = 0,
     @SerialName("recordTime")
     val recordTime: String,
     @SerialName("createdAt")
     val createdAt: String,
+    @SerialName("updatedAt")
+    val updatedAt: String? = null,
     @SerialName("images")
     val images: List<FoodRecordImageResponse> = emptyList(),
 )

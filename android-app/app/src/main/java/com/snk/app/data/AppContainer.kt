@@ -15,6 +15,7 @@ import com.snk.app.data.local.SnkDatabase
 import com.snk.app.data.record.FoodRecordApi
 import com.snk.app.data.record.FoodRecordRepository
 import com.snk.app.data.record.FoodRecordSubmissionCoordinator
+import com.snk.app.data.record.SnackBookRepository
 import com.snk.app.sync.DraftSyncScheduler
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
@@ -51,7 +52,7 @@ class AppContainer(context: Context) {
         SnkDatabase::class.java,
         "snk-local.db",
     )
-        .addMigrations(SnkDatabase.MIGRATION_1_2)
+        .addMigrations(SnkDatabase.MIGRATION_1_2, SnkDatabase.MIGRATION_2_3)
         .build()
     private val draftSyncScheduler = DraftSyncScheduler(context)
 
@@ -72,6 +73,15 @@ class AppContainer(context: Context) {
 
     val draftRecordRepository = DraftRecordRepository(
         draftDao = database.foodRecordDraftDao(),
+    )
+
+    val snackBookRepository = SnackBookRepository(
+        context = context,
+        cachedRecordDao = database.cachedFoodRecordDao(),
+        recordRepository = foodRecordRepository,
+        foodSearchRepository = foodSearchRepository,
+        draftRecordRepository = draftRecordRepository,
+        draftSyncTrigger = draftSyncScheduler,
     )
 
     val foodRecordSubmissionCoordinator = FoodRecordSubmissionCoordinator(

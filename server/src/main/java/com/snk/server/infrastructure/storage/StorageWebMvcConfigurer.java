@@ -1,7 +1,9 @@
 package com.snk.server.infrastructure.storage;
 
 import java.nio.file.Path;
+import java.util.concurrent.TimeUnit;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.CacheControl;
 import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
@@ -18,7 +20,9 @@ public class StorageWebMvcConfigurer implements WebMvcConfigurer {
 	public void addResourceHandlers(ResourceHandlerRegistry registry) {
 		String publicPath = normalizePublicPath(storageProperties.getPublicPath()) + "/**";
 		String location = Path.of(storageProperties.getRootPath()).toAbsolutePath().normalize().toUri().toString();
-		registry.addResourceHandler(publicPath).addResourceLocations(location);
+		registry.addResourceHandler(publicPath)
+			.addResourceLocations(location)
+			.setCacheControl(CacheControl.maxAge(30, TimeUnit.DAYS).cachePublic().immutable());
 	}
 
 	private String normalizePublicPath(String publicPath) {

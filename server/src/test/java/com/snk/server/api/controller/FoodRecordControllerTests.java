@@ -18,6 +18,7 @@ import com.snk.server.domain.record.FoodRecordService;
 import com.snk.server.domain.record.FoodRecordCommentResult;
 import com.snk.server.domain.record.FoodRecordHistoryItem;
 import com.snk.server.domain.record.FoodRecordImageValue;
+import com.snk.server.domain.record.FoodRecordSyncResult;
 import com.snk.server.infrastructure.storage.StorageProperties;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -515,5 +516,100 @@ class FoodRecordControllerTests {
 					""")
 		)
 			.andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void shouldSyncRecords() throws Exception {
+		when(foodRecordService.syncRecords(eq(100L), eq(null), eq(200))).thenReturn(
+			new FoodRecordSyncResult(
+				List.of(
+					new FoodRecordHistoryItem(
+						1L,
+						100L,
+						200L,
+						"Lays Cucumber Chips",
+						"packaged_product",
+						"snack",
+						"chips",
+						"Lays",
+						"https://snk.qiuxinmin.cn/images/1.png",
+						"text_search",
+						false,
+						(short) 5,
+						"tasty",
+						0,
+						OffsetDateTime.parse("2026-11-29T10:00:00Z"),
+						OffsetDateTime.parse("2026-11-29T10:00:00Z"),
+						List.of()
+					)
+				),
+				List.of(9L),
+				OffsetDateTime.parse("2026-11-29T10:05:00Z"),
+				false
+			)
+		);
+
+		mockMvc.perform(get("/api/records/sync").param("userId", "100"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.records[0].id").value(1))
+			.andExpect(jsonPath("$.records[0].verdict").value("repurchase"))
+			.andExpect(jsonPath("$.deletedIds[0]").value(9))
+			.andExpect(jsonPath("$.hasMore").value(false));
+	}
+
+	@Test
+	void shouldQuickCreateRecord() throws Exception {
+		when(foodRecordService.quickCreateRecord(any())).thenReturn(
+			new FoodRecordHistoryItem(
+				10L,
+				100L,
+				300L,
+				"乐事青柠味薯片",
+				"packaged_product",
+				"snack",
+				null,
+				"乐事",
+				null,
+				"manual",
+				false,
+				(short) 5,
+				"repurchase",
+				List.of("酥脆", "不腻"),
+				"酸爽开胃",
+				new java.math.BigDecimal("5.90"),
+				"盒马",
+				0,
+				0,
+				null,
+				OffsetDateTime.parse("2026-11-29T10:00:00Z"),
+				OffsetDateTime.parse("2026-11-29T10:00:00Z"),
+				OffsetDateTime.parse("2026-11-29T10:00:00Z"),
+				List.of()
+			)
+		);
+
+		mockMvc.perform(
+			post("/api/records/quick")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+					{
+					  "userId": 100,
+					  "foodName": "乐事青柠味薯片",
+					  "foodBrand": "乐事",
+					  "rating": 5,
+					  "verdict": "repurchase",
+					  "quickTags": ["酥脆", "不腻"],
+					  "comment": "酸爽开胃",
+					  "price": 5.90,
+					  "location": "盒马"
+					}
+					""")
+		)
+			.andExpect(status().isCreated())
+			.andExpect(jsonPath("$.id").value(10))
+			.andExpect(jsonPath("$.foodName").value("乐事青柠味薯片"))
+			.andExpect(jsonPath("$.verdict").value("repurchase"))
+			.andExpect(jsonPath("$.quickTags[0]").value("酥脆"))
+			.andExpect(jsonPath("$.location").value("盒马"));
 	}
 }

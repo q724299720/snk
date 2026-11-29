@@ -27,12 +27,9 @@ public interface FoodItemRepository extends JpaRepository<FoodItemEntity, Long> 
 			  ON fr.food_item_id = fi.id
 			 AND fr.deleted_at IS NULL
 			WHERE fi.audit_status = 'approved'
-			  AND (
-			    lower(fi.name) LIKE lower(concat('%', :query, '%'))
-			    OR lower(coalesce(fi.alias, '')) LIKE lower(concat('%', :query, '%'))
-			    OR lower(coalesce(fi.search_keywords, '')) LIKE lower(concat('%', :query, '%'))
-			    OR lower(coalesce(fi.brand, '')) LIKE lower(concat('%', :query, '%'))
-			  )
+			  AND lower(
+			    fi.name || ' ' || coalesce(fi.brand, '') || ' ' || coalesce(fi.alias, '') || ' ' || coalesce(fi.search_keywords, '')
+			  ) LIKE lower(concat('%', :query, '%'))
 			GROUP BY
 			  fi.id,
 			  fi.name,
@@ -85,12 +82,9 @@ public interface FoodItemRepository extends JpaRepository<FoodItemEntity, Long> 
 			    fi.audit_status = 'approved'
 			    OR (fi.audit_status = 'pending' AND fi.created_by_user_id = :userId)
 			  )
-			  AND (
-			    lower(fi.name) LIKE lower(concat('%', :query, '%'))
-			    OR lower(coalesce(fi.alias, '')) LIKE lower(concat('%', :query, '%'))
-			    OR lower(coalesce(fi.search_keywords, '')) LIKE lower(concat('%', :query, '%'))
-			    OR lower(coalesce(fi.brand, '')) LIKE lower(concat('%', :query, '%'))
-			  )
+			  AND lower(
+			    fi.name || ' ' || coalesce(fi.brand, '') || ' ' || coalesce(fi.alias, '') || ' ' || coalesce(fi.search_keywords, '')
+			  ) LIKE lower(concat('%', :query, '%'))
 			GROUP BY
 			  fi.id,
 			  fi.name,

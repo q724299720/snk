@@ -441,4 +441,95 @@ class FoodRecordRepositoryTest {
             (result as FoodRecordCreateResult.Failure).reason,
         )
     }
+
+    @Test
+    fun `syncRecords parses incremental response with verdict and deletedIds`() = runTest {
+        server.enqueue(
+            MockResponse()
+                .setHeader("Content-Type", "application/json")
+                .setResponseCode(200)
+                .setBody(
+                    """
+                    {
+                      "records": [
+                        {
+                          "id": 88,
+                          "userId": 100,
+                          "foodItemId": 200,
+                          "foodName": "乐事黄瓜味薯片",
+                          "foodItemType": "packaged_product",
+                          "foodCategory": "snack",
+                          "foodBrand": "乐事",
+                          "sourceType": "text_search",
+                          "isPublic": false,
+                          "rating": 5,
+                          "verdict": "repurchase",
+                          "quickTags": ["酥脆", "不腻"],
+                          "comment": "冰镇更好吃",
+                          "price": 5.9,
+                          "location": "盒马",
+                          "likeCount": 0,
+                          "recordTime": "2026-11-29T10:00:00Z",
+                          "createdAt": "2026-11-29T10:00:00Z",
+                          "updatedAt": "2026-11-29T10:00:00Z",
+                          "images": []
+                        }
+                      ],
+                      "deletedIds": [77],
+                      "serverTime": "2026-11-29T10:05:00Z",
+                      "hasMore": false
+                    }
+                    """.trimIndent(),
+                ),
+        )
+
+        val result = repository.syncRecords(userId = 100L, since = "2026-11-29T09:00:00Z")
+
+        assertTrue(result is FoodRecordSyncResult.Success)
+        val success = result as FoodRecordSyncResult.Success
+        assertEquals(1, success.records.size)
+        assertEquals(VERDICT_REPURCHASE, success.records.first().verdict)
+        assertEquals(listOf("酥脆", "不腻"), success.records.first().quickTags)
+        assertEquals(listOf(77L), success.deletedIds)
+    }
+
+    @Test
+    fun `syncRecords falls back to paged listRecentRecords when server returns 404`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(404))
+        server.enqueue(
+            MockResponse()
+                .setHeader("Content-Type", "application/json")
+                .setResponseCode(200)
+                .setBody(
+                    """
+                    [
+                      {
+                        "id": 12,
+                        "userId": 100,
+                        "foodItemId": 200,
+                        "foodName": "奥利奥原味",
+                        "foodItemType": "packaged_product",
+                        "foodCategory": "snack",
+                        "sourceType": "text_search",
+                        "isPublic": false,
+                        "rating": 4,
+                        "comment": "经典",
+                        "likeCount": 0,
+                        "recordTime": "2026-11-20T10:00:00Z",
+                        "createdAt": "2026-11-20T10:00:00Z",
+                        "images": []
+                      }
+                    ]
+                    """.trimIndent(),
+                ),
+        )
+
+        val result = repository.syncRecords(userId = 100L)
+
+        assertTrue(result is FoodRecordSyncResult.Success)
+        val success = result as FoodRecordSyncResult.Success
+        assertTrue(success.isFullSnapshot)
+        assertEquals(1, success.records.size)
+        assertEquals(VERDICT_REPURCHASE, success.records.first().verdict)
+    }
 }

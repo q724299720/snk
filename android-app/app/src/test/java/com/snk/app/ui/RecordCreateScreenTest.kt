@@ -109,16 +109,16 @@ class RecordCreateScreenTest {
 
     @Test
     fun `record create image upload normalizes selected media to jpeg`() {
-        val sourcePath = listOf(
-            Path.of("src/main/java/com/snk/app/ui/RecordCreateScreen.kt"),
-            Path.of("app/src/main/java/com/snk/app/ui/RecordCreateScreen.kt"),
+        val compressorPath = listOf(
+            Path.of("src/main/java/com/snk/app/util/ImageCompressor.kt"),
+            Path.of("app/src/main/java/com/snk/app/util/ImageCompressor.kt"),
         ).first(Files::exists)
-        val source = String(Files.readAllBytes(sourcePath))
+        val compressorSource = String(Files.readAllBytes(compressorPath))
 
-        assertTrue(source.contains("ImageDecoder.decodeBitmap"))
-        assertTrue(source.contains("Bitmap.CompressFormat.JPEG"))
-        assertTrue(source.contains("contentType = \"image/jpeg\""))
-        assertTrue(source.contains("record-${'$'}{System.currentTimeMillis()}.jpg"))
+        assertTrue(compressorSource.contains("ImageDecoder.decodeBitmap"))
+        assertTrue(compressorSource.contains("Bitmap.CompressFormat.JPEG"))
+        assertTrue(compressorSource.contains("contentType = \"image/jpeg\""))
+        assertTrue(compressorSource.contains("record-${'$'}{System.currentTimeMillis()}.jpg"))
     }
 
     @Test

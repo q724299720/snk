@@ -7,6 +7,16 @@ class AnonymousSessionRepository(
     private val api: AnonymousAuthApi,
     private val installationIdStore: InstallationIdStoreContract,
 ) {
+    suspend fun getCachedSessionFast(): AnonymousSession? {
+        val installationId = installationIdStore.getOrCreateInstallationId()
+        val cachedSession = installationIdStore.getCachedSession()
+        return if (cachedSession != null && cachedSession.installationId == installationId) {
+            cachedSession
+        } else {
+            null
+        }
+    }
+
     suspend fun ensureSession(): AnonymousSessionResult {
         val installationId = installationIdStore.getOrCreateInstallationId()
 

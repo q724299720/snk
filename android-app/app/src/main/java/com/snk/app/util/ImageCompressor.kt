@@ -11,8 +11,8 @@ import java.io.ByteArrayOutputStream
 
 object ImageCompressor {
 
-    private const val MAX_DIMENSION = 1920
-    private const val JPEG_QUALITY = 80
+    private const val MAX_DIMENSION = 1280
+    private const val JPEG_QUALITY = 78
 
     data class CompressedImage(
         val bytes: ByteArray,

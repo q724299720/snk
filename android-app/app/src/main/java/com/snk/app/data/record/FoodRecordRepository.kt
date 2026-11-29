@@ -1,10 +1,10 @@
 package com.snk.app.data.record
 
+import android.util.Log
 import com.snk.app.data.food.FoodSearchItem
 import java.io.IOException
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
-import android.util.Log
 import okhttp3.RequestBody.Companion.toRequestBody
 import retrofit2.HttpException
 
@@ -34,6 +34,61 @@ class FoodRecordRepository(
         }
     }
 
+    suspend fun syncRecords(
+        userId: Long,
+        since: String? = null,
+        limit: Int = 200,
+    ): FoodRecordSyncResult {
+        if (userId <= 0L) {
+            return FoodRecordSyncResult.Failure("游客身份尚未完成初始化。")
+        }
+
+        return try {
+            val response = api.syncRecords(userId = userId, since = since, limit = limit)
+            FoodRecordSyncResult.Success(
+                records = response.records.map(FoodRecordHistoryResponse::toModel),
+                deletedIds = response.deletedIds,
+                serverTime = response.serverTime,
+                isFullSnapshot = since == null,
+                hasMore = response.hasMore,
+            )
+        } catch (httpException: HttpException) {
+            if (httpException.code() == 404) {
+                fallbackFullSyncFromPagedRecords(userId)
+            } else {
+                FoodRecordSyncResult.Failure(httpException.asHistoryMessage())
+            }
+        } catch (exception: Exception) {
+            FoodRecordSyncResult.Failure(exception.asHistoryMessage())
+        }
+    }
+
+    private suspend fun fallbackFullSyncFromPagedRecords(userId: Long): FoodRecordSyncResult {
+        return try {
+            val collected = mutableListOf<FoodRecordHistoryItem>()
+            var page = 0
+            val pageSize = 40
+            while (page < 5) {
+                val batch = api.listRecentRecords(userId = userId, page = page, limit = pageSize)
+                    .map(FoodRecordHistoryResponse::toModel)
+                collected.addAll(batch)
+                if (batch.size < pageSize) {
+                    break
+                }
+                page++
+            }
+            FoodRecordSyncResult.Success(
+                records = collected,
+                deletedIds = emptyList(),
+                serverTime = null,
+                isFullSnapshot = true,
+                hasMore = false,
+            )
+        } catch (exception: Exception) {
+            FoodRecordSyncResult.Failure(exception.asHistoryMessage())
+        }
+    }
+
     suspend fun listPublicRecords(limit: Int = 10): FoodRecordHistoryResult {
         return try {
             FoodRecordHistoryResult.Success(
@@ -52,6 +107,32 @@ class FoodRecordRepository(
         sourceType: String,
         isPublic: Boolean,
         images: List<FoodRecordImageAttachment>,
+    ): FoodRecordCreateResult = createRecordWithDetails(
+        userId = userId,
+        foodItemId = foodItemId,
+        rating = rating,
+        comment = comment,
+        sourceType = sourceType,
+        isPublic = isPublic,
+        images = images,
+        verdict = null,
+        quickTags = emptyList(),
+        price = null,
+        location = null,
+    )
+
+    suspend fun createRecordWithDetails(
+        userId: Long,
+        foodItemId: Long,
+        rating: Int,
+        comment: String,
+        sourceType: String,
+        isPublic: Boolean,
+        images: List<FoodRecordImageAttachment>,
+        verdict: String? = null,
+        quickTags: List<String> = emptyList(),
+        price: Double? = null,
+        location: String? = null,
     ): FoodRecordCreateResult {
         if (rating !in 1..5) {
             return FoodRecordCreateResult.Failure(
@@ -82,6 +163,10 @@ class FoodRecordRepository(
                             thumbnailUrl = it.thumbnailUrl,
                         )
                     },
+                    verdict = verdict,
+                    quickTags = quickTags,
+                    price = price,
+                    location = location?.trim()?.ifBlank { null },
                 ),
             )
             FoodRecordCreateResult.Success(
@@ -97,6 +182,47 @@ class FoodRecordRepository(
         }
     }
 
+    suspend fun quickCreateRecord(
+        request: QuickCreateFoodRecordRequest,
+    ): QuickRecordCreateResult {
+        if (request.rating !in 1..5) {
+            return QuickRecordCreateResult.Failure(
+                reason = FoodRecordCreateFailureReason.UNKNOWN,
+                message = "评分必须在 1 到 5 之间。",
+            )
+        }
+        val normalizedComment = request.comment?.trim().orEmpty()
+        if (normalizedComment.length > MAX_RECORD_COMMENT_LENGTH) {
+            return QuickRecordCreateResult.Failure(
+                reason = FoodRecordCreateFailureReason.UNKNOWN,
+                message = "备注最长支持 500 个字符，请缩短后再保存。",
+            )
+        }
+        return try {
+            val response = api.quickCreateRecord(
+                request.copy(
+                    comment = normalizedComment.ifBlank { null },
+                    location = request.location?.trim()?.ifBlank { null },
+                ),
+            )
+            QuickRecordCreateResult.Success(response.toModel())
+        } catch (httpException: HttpException) {
+            if (httpException.code() == 404) {
+                QuickRecordCreateResult.EndpointNotSupported
+            } else {
+                QuickRecordCreateResult.Failure(
+                    reason = FoodRecordCreateFailureReason.SERVER,
+                    message = httpException.asUserFacingMessage(),
+                )
+            }
+        } catch (exception: Exception) {
+            QuickRecordCreateResult.Failure(
+                reason = exception.asFailureReason(),
+                message = exception.asUserFacingMessage(),
+            )
+        }
+    }
+
     suspend fun updateRecord(
         recordId: Long,
         userId: Long,
@@ -104,6 +230,10 @@ class FoodRecordRepository(
         comment: String,
         isPublic: Boolean,
         images: List<FoodRecordImageAttachment> = emptyList(),
+        verdict: String? = null,
+        quickTags: List<String>? = null,
+        price: Double? = null,
+        location: String? = null,
     ): FoodRecordUpdateResult {
         if (recordId <= 0L || userId <= 0L) {
             return FoodRecordUpdateResult.Failure("记录或游客身份无效，暂时无法保存修改。")
@@ -130,6 +260,10 @@ class FoodRecordRepository(
                             thumbnailUrl = it.thumbnailUrl,
                         )
                     },
+                    verdict = verdict,
+                    quickTags = quickTags,
+                    price = price,
+                    location = location?.trim()?.ifBlank { null },
                 ),
             )
             FoodRecordUpdateResult.Success(
@@ -137,6 +271,11 @@ class FoodRecordRepository(
                 rating = response.rating,
                 comment = response.comment,
                 isPublic = response.isPublic,
+                verdict = response.verdict ?: deriveVerdictFromRating(response.rating),
+                quickTags = response.quickTags,
+                price = response.price,
+                location = response.location,
+                updatedAt = response.updatedAt ?: response.createdAt,
             )
         } catch (exception: Exception) {
             FoodRecordUpdateResult.Failure(exception.asUpdateMessage())
@@ -247,6 +386,16 @@ class FoodRecordRepository(
     }
 }
 
+fun deriveVerdictFromRating(rating: Int): String = when {
+    rating >= 4 -> VERDICT_REPURCHASE
+    rating <= 2 -> VERDICT_AVOID
+    else -> VERDICT_NEUTRAL
+}
+
+const val VERDICT_REPURCHASE = "repurchase"
+const val VERDICT_NEUTRAL = "neutral"
+const val VERDICT_AVOID = "avoid"
+
 private fun Exception.asUpdateMessage(): String = when (this) {
     is IOException -> "无法连接服务端，修改暂时没有保存成功。"
     is HttpException -> "服务端拒绝了这次记录修改。"
@@ -278,7 +427,19 @@ data class FoodRecordHistoryItem(
     val recordTime: String,
     val createdAt: String,
     val images: List<FoodRecordImageAttachment>,
-)
+    val verdict: String = deriveVerdictFromRating(rating),
+    val quickTags: List<String> = emptyList(),
+    val price: Double? = null,
+    val location: String? = null,
+    val updatedAt: String = createdAt,
+    val commentCount: Int = 0,
+    val latestComment: String? = null,
+) {
+    val displayImageUrl: String?
+        get() = images.firstOrNull()?.thumbnailUrl
+            ?: images.firstOrNull()?.imageUrl
+            ?: foodCoverImageUrl
+}
 
 data class FoodRecordComment(
     val id: Long,
@@ -307,6 +468,27 @@ sealed interface FoodRecordHistoryResult {
     ) : FoodRecordHistoryResult
 
     data class Failure(val message: String) : FoodRecordHistoryResult
+}
+
+sealed interface FoodRecordSyncResult {
+    data class Success(
+        val records: List<FoodRecordHistoryItem>,
+        val deletedIds: List<Long>,
+        val serverTime: String?,
+        val isFullSnapshot: Boolean,
+        val hasMore: Boolean,
+    ) : FoodRecordSyncResult
+
+    data class Failure(val message: String) : FoodRecordSyncResult
+}
+
+sealed interface QuickRecordCreateResult {
+    data class Success(val item: FoodRecordHistoryItem) : QuickRecordCreateResult
+    data object EndpointNotSupported : QuickRecordCreateResult
+    data class Failure(
+        val reason: FoodRecordCreateFailureReason,
+        val message: String,
+    ) : QuickRecordCreateResult
 }
 
 sealed interface RecordImageUploadResult {
@@ -340,6 +522,11 @@ sealed interface FoodRecordUpdateResult {
         val rating: Int,
         val comment: String?,
         val isPublic: Boolean,
+        val verdict: String = deriveVerdictFromRating(rating),
+        val quickTags: List<String> = emptyList(),
+        val price: Double? = null,
+        val location: String? = null,
+        val updatedAt: String = "",
     ) : FoodRecordUpdateResult
 
     data class Failure(val message: String) : FoodRecordUpdateResult
@@ -407,6 +594,13 @@ private fun FoodRecordHistoryResponse.toModel(): FoodRecordHistoryItem = FoodRec
             thumbnailUrl = it.thumbnailUrl,
         )
     },
+    verdict = verdict ?: deriveVerdictFromRating(rating),
+    quickTags = quickTags,
+    price = price,
+    location = location,
+    updatedAt = updatedAt ?: createdAt,
+    commentCount = commentCount,
+    latestComment = latestComment,
 )
 
 private fun FoodRecordCommentResponse.toModel(): FoodRecordComment = FoodRecordComment(
@@ -445,7 +639,7 @@ private fun Exception.asImageUploadMessage(): String = when (this) {
     is IOException -> "无法连接服务端上传图片，请稍后重试。"
     is HttpException -> {
         val body = response()?.errorBody()?.string()
-        android.util.Log.w("SnkUpload", "Image upload rejected: code=${response()?.code()} body=$body")
+        Log.w("SnkUpload", "Image upload rejected: code=${response()?.code()} body=$body")
         if (body != null) "服务端拒绝了这张图片: $body" else "服务端拒绝了这张图片，请更换图片后重试。"
     }
     else -> "图片上传失败，请稍后重试。"

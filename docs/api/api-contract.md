@@ -391,3 +391,15 @@ Public record feed contract:
 - The server must reject editing another user's record with `403` and missing/deleted records with `404`.
 - `images` is the complete replacement list after edit. Clients must upload a new image through `POST /api/upload/image` first, then send the returned `{ imageUrl, thumbnailUrl }` in `PUT /api/records/{recordId}`.
 - Sending `images: []` removes all record images.
+
+## Local-First Sync & Quick Record Addendum (2026-11-29)
+
+- `GET /api/records/sync?userId=&since=&limit=` supports initial full snapshot (`since` omitted) and incremental delta sync (`since` ISO-8601 timestamp), returning `{ records, deletedIds, serverTime, hasMore }` with `@EntityGraph` eliminating N+1 food item queries.
+- `POST /api/records/quick` creates a `FoodRecord` in one request: attaches to an existing `foodItemId` or atomically creates a `pending FoodItem` (defaulting `itemType = packaged_product`, `category = snack`) and returns the hydrated `FoodRecordHistoryResponse`.
+- `POST /api/records`, `POST /api/records/quick`, `PUT /api/records/{recordId}`, and history responses support optional `verdict` (`repurchase / neutral / avoid`, defaulting from `rating`), `quickTags` (`List<String>`), `price`, `location`, and `updatedAt`.
+- `GET /api/records/public` batch-loads comment counts and latest comment preview (`commentCount`, `latestComment`) to avoid N+1 per-card comment requests.
+- Static uploaded images under `/uploads/**` return `Cache-Control: public, max-age=2592000, immutable`, and `food_items.cover_image_url` backfill prefers `thumbnailUrl`.
+
+| Date | Author | Scope | Reason |
+| --- | --- | --- | --- |
+| 2026-11-29 | Antigravity | Add `/api/records/sync`, `/api/records/quick`, repurchase fields (`verdict`, `quickTags`, `price`, `location`, `updatedAt`), public comment summary, and `/uploads/**` cache headers | Power Local-First 0ms personal snack lookup, 5-second single-page quick logging, and eliminate home-screen request storms |

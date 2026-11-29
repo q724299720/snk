@@ -1,26 +1,32 @@
 package com.snk.server.api.controller;
 
-import com.snk.server.api.dto.CreateFoodRecordRequest;
 import com.snk.server.api.dto.CreateFoodRecordCommentRequest;
+import com.snk.server.api.dto.CreateFoodRecordRequest;
 import com.snk.server.api.dto.FoodRecordCommentResponse;
 import com.snk.server.api.dto.FoodRecordHistoryResponse;
 import com.snk.server.api.dto.FoodRecordImageResponse;
 import com.snk.server.api.dto.FoodRecordResponse;
+import com.snk.server.api.dto.FoodRecordSyncResponse;
+import com.snk.server.api.dto.QuickCreateFoodRecordRequest;
 import com.snk.server.api.dto.UpdateFoodRecordRequest;
 import com.snk.server.domain.record.FoodRecordCreateCommand;
+import com.snk.server.domain.record.FoodRecordHistoryItem;
 import com.snk.server.domain.record.FoodRecordImageValue;
 import com.snk.server.domain.record.FoodRecordResult;
 import com.snk.server.domain.record.FoodRecordService;
 import com.snk.server.domain.record.FoodRecordUpdateCommand;
+import com.snk.server.domain.record.QuickRecordCreateCommand;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Set;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpStatus;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -29,9 +35,11 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/records")
+@Validated
 public class FoodRecordController {
 
 	private static final Set<String> ALLOWED_SOURCE_TYPES = Set.of("text_search", "manual");
@@ -51,6 +59,16 @@ public class FoodRecordController {
 		return foodRecordService.listRecentRecords(userId, page, limit).stream()
 			.map(FoodRecordHistoryResponse::from)
 			.toList();
+	}
+
+	@GetMapping("/sync")
+	public FoodRecordSyncResponse syncRecords(
+		@RequestParam("userId") @Positive Long userId,
+		@RequestParam(value = "since", required = false)
+		@DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime since,
+		@RequestParam(value = "limit", defaultValue = "200") @Positive int limit
+	) {
+		return FoodRecordSyncResponse.from(foodRecordService.syncRecords(userId, since, limit));
 	}
 
 	@GetMapping("/public")
@@ -73,7 +91,7 @@ public class FoodRecordController {
 	@PostMapping
 	@ResponseStatus(HttpStatus.CREATED)
 	public FoodRecordResponse createRecord(@Valid @RequestBody CreateFoodRecordRequest request) {
-			FoodRecordResult result = foodRecordService.createRecord(
+		FoodRecordResult result = foodRecordService.createRecord(
 			new FoodRecordCreateCommand(
 				request.userId(),
 				request.foodItemId(),
@@ -84,10 +102,43 @@ public class FoodRecordController {
 				request.recordTime(),
 				request.imagesOrEmpty().stream()
 					.map(image -> new FoodRecordImageValue(image.imageUrl(), image.thumbnailUrl()))
-					.toList()
+					.toList(),
+				request.verdict(),
+				request.quickTagsOrEmpty(),
+				request.price(),
+				request.location()
 			)
 		);
 		return toResponse(result);
+	}
+
+	@PostMapping("/quick")
+	@ResponseStatus(HttpStatus.CREATED)
+	public FoodRecordHistoryResponse quickCreateRecord(@Valid @RequestBody QuickCreateFoodRecordRequest request) {
+		FoodRecordHistoryItem item = foodRecordService.quickCreateRecord(
+			new QuickRecordCreateCommand(
+				request.userId(),
+				request.foodItemId(),
+				request.foodName(),
+				request.foodBrand(),
+				request.foodItemType(),
+				request.foodCategory(),
+				request.foodSubcategory(),
+				request.sourceType(),
+				request.isPublic(),
+				(short) request.rating(),
+				request.verdict(),
+				request.quickTagsOrEmpty(),
+				request.comment(),
+				request.price(),
+				request.location(),
+				request.recordTime(),
+				request.imagesOrEmpty().stream()
+					.map(image -> new FoodRecordImageValue(image.imageUrl(), image.thumbnailUrl()))
+					.toList()
+			)
+		);
+		return FoodRecordHistoryResponse.from(item);
 	}
 
 	@PutMapping("/{recordId}")
@@ -105,7 +156,11 @@ public class FoodRecordController {
 					request.isPublic(),
 					request.imagesOrEmpty().stream()
 						.map(image -> new FoodRecordImageValue(image.imageUrl(), image.thumbnailUrl()))
-						.toList()
+						.toList(),
+					request.verdict(),
+					request.quickTags(),
+					request.price(),
+					request.location()
 				)
 			)
 		);
@@ -164,10 +219,15 @@ public class FoodRecordController {
 			result.sourceType(),
 			result.isPublic(),
 			result.rating(),
+			result.verdict(),
+			result.quickTags(),
 			result.comment(),
+			result.price(),
+			result.location(),
 			result.likeCount(),
 			result.recordTime(),
 			result.createdAt(),
+			result.updatedAt(),
 			result.images().stream()
 				.map(FoodRecordImageResponse::from)
 				.toList()

@@ -11,6 +11,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -43,6 +44,12 @@ public class FoodRecordEntity {
 	@Column(nullable = false)
 	private short rating;
 
+	@Column(nullable = false, length = 16)
+	private String verdict;
+
+	@Column(name = "quick_tags", nullable = false)
+	private String quickTags;
+
 	@Column
 	private String comment;
 
@@ -61,6 +68,9 @@ public class FoodRecordEntity {
 	@Column(name = "created_at", nullable = false)
 	private OffsetDateTime createdAt;
 
+	@Column(name = "updated_at", nullable = false)
+	private OffsetDateTime updatedAt;
+
 	@Column(name = "deleted_at")
 	private OffsetDateTime deletedAt;
 
@@ -73,9 +83,23 @@ public class FoodRecordEntity {
 		if (createdAt == null) {
 			createdAt = now;
 		}
+		if (updatedAt == null) {
+			updatedAt = now;
+		}
 		if (syncStatus == null) {
 			syncStatus = "synced";
 		}
+		if (verdict == null || verdict.isBlank()) {
+			verdict = rating >= 4 ? "repurchase" : (rating <= 2 ? "avoid" : "neutral");
+		}
+		if (quickTags == null) {
+			quickTags = "";
+		}
+	}
+
+	@PreUpdate
+	void onUpdate() {
+		updatedAt = OffsetDateTime.now();
 	}
 
 	public Long getId() {
@@ -128,6 +152,30 @@ public class FoodRecordEntity {
 
 	public void setRating(short rating) {
 		this.rating = rating;
+	}
+
+	public String getVerdict() {
+		return verdict;
+	}
+
+	public void setVerdict(String verdict) {
+		this.verdict = verdict;
+	}
+
+	public String getQuickTags() {
+		return quickTags;
+	}
+
+	public void setQuickTags(String quickTags) {
+		this.quickTags = quickTags;
+	}
+
+	public OffsetDateTime getUpdatedAt() {
+		return updatedAt;
+	}
+
+	public void setUpdatedAt(OffsetDateTime updatedAt) {
+		this.updatedAt = updatedAt;
 	}
 
 	public String getComment() {

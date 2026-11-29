@@ -64,15 +64,15 @@ class RecordEditScreenTest {
     }
 
     @Test
-    fun `search screen exposes record edit entry`() {
+    fun `snack detail screen exposes record edit entry`() {
         val sourcePath = listOf(
-            Path.of("src/main/java/com/snk/app/ui/SearchScreen.kt"),
-            Path.of("app/src/main/java/com/snk/app/ui/SearchScreen.kt"),
+            Path.of("src/main/java/com/snk/app/ui/SnackDetailScreen.kt"),
+            Path.of("app/src/main/java/com/snk/app/ui/SnackDetailScreen.kt"),
         ).first(Files::exists)
         val source = String(Files.readAllBytes(sourcePath))
 
         assertTrue(source.contains("onEditRecord"))
-        assertTrue(source.contains("编辑记录"))
+        assertTrue(source.contains("编辑"))
     }
 
     @Test
