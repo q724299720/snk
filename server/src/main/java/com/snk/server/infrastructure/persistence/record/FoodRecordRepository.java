@@ -27,4 +27,13 @@ public interface FoodRecordRepository extends JpaRepository<FoodRecordEntity, Lo
 	@Modifying
 	@Query("UPDATE FoodRecordEntity record SET record.foodItem = :targetFoodItem WHERE record.foodItem = :sourceFoodItem")
 	int reassignFoodItem(FoodItemEntity sourceFoodItem, FoodItemEntity targetFoodItem);
+
+	@Modifying
+	@Query("UPDATE FoodRecordEntity record SET record.foodItem = :targetFoodItem, record.updatedAt = :updatedAt WHERE record.user.id = :userId AND record.foodItem = :sourceFoodItem AND record.deletedAt IS NULL")
+	int reassignUserRecordsFoodItem(
+		Long userId,
+		FoodItemEntity sourceFoodItem,
+		FoodItemEntity targetFoodItem,
+		OffsetDateTime updatedAt
+	);
 }

@@ -29,6 +29,8 @@ data class CachedFoodRecordEntity(
     val foodSubcategory: String?,
     @ColumnInfo(name = "food_brand")
     val foodBrand: String?,
+    @ColumnInfo(name = "food_barcode")
+    val foodBarcode: String? = null,
     @ColumnInfo(name = "food_cover_image_url")
     val foodCoverImageUrl: String?,
     @ColumnInfo(name = "source_type")
@@ -54,6 +56,10 @@ data class CachedFoodRecordEntity(
     val primaryImageUrl: String?,
     @ColumnInfo(name = "primary_thumbnail_url")
     val primaryThumbnailUrl: String?,
+    @ColumnInfo(name = "images_serialized", defaultValue = "")
+    val imagesSerialized: String = "",
     @ColumnInfo(name = "search_blob")
     val searchBlob: String,
+    @ColumnInfo(name = "pinyin_blob", defaultValue = "")
+    val pinyinBlob: String = "",
 )

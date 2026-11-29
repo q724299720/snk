@@ -39,6 +39,9 @@ public class UserEntity {
 	@Column(name = "anonymous_installation_id", length = 128)
 	private String anonymousInstallationId;
 
+	@Column(name = "recovery_code", length = 16)
+	private String recoveryCode;
+
 	@Column(name = "created_at", nullable = false)
 	private OffsetDateTime createdAt;
 
@@ -125,6 +128,14 @@ public class UserEntity {
 
 	public void setAnonymousInstallationId(String anonymousInstallationId) {
 		this.anonymousInstallationId = anonymousInstallationId;
+	}
+
+	public String getRecoveryCode() {
+		return recoveryCode;
+	}
+
+	public void setRecoveryCode(String recoveryCode) {
+		this.recoveryCode = recoveryCode;
 	}
 
 	public OffsetDateTime getCreatedAt() {

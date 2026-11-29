@@ -43,6 +43,11 @@ interface FoodRecordApi {
         @Body request: QuickCreateFoodRecordRequest,
     ): FoodRecordHistoryResponse
 
+    @POST("/api/records/merge-food")
+    suspend fun mergeUserFoodRecords(
+        @Body request: MergeUserFoodRecordsRequest,
+    ): MergeUserFoodRecordsResponse
+
     @PUT("/api/records/{recordId}")
     suspend fun updateRecord(
         @Path("recordId") recordId: Long,
@@ -121,6 +126,8 @@ data class QuickCreateFoodRecordRequest(
     val foodCategory: String? = null,
     @SerialName("foodSubcategory")
     val foodSubcategory: String? = null,
+    @SerialName("foodBarcode")
+    val foodBarcode: String? = null,
     @SerialName("sourceType")
     val sourceType: String? = null,
     @SerialName("isPublic")
@@ -219,6 +226,8 @@ data class FoodRecordHistoryResponse(
     val foodSubcategory: String? = null,
     @SerialName("foodBrand")
     val foodBrand: String? = null,
+    @SerialName("foodBarcode")
+    val foodBarcode: String? = null,
     @SerialName("foodCoverImageUrl")
     val foodCoverImageUrl: String? = null,
     @SerialName("sourceType")
@@ -307,4 +316,22 @@ data class UploadImageResponse(
     val resourceUrl: String,
     @SerialName("thumbnailUrl")
     val thumbnailUrl: String? = null,
+)
+
+@Serializable
+data class MergeUserFoodRecordsRequest(
+    @SerialName("userId")
+    val userId: Long,
+    @SerialName("sourceFoodItemId")
+    val sourceFoodItemId: Long,
+    @SerialName("targetFoodItemId")
+    val targetFoodItemId: Long,
+)
+
+@Serializable
+data class MergeUserFoodRecordsResponse(
+    @SerialName("migratedRecordCount")
+    val migratedRecordCount: Int,
+    @SerialName("targetFoodItemId")
+    val targetFoodItemId: Long,
 )

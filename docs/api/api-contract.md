@@ -403,3 +403,16 @@ Public record feed contract:
 | Date | Author | Scope | Reason |
 | --- | --- | --- | --- |
 | 2026-11-29 | Antigravity | Add `/api/records/sync`, `/api/records/quick`, repurchase fields (`verdict`, `quickTags`, `price`, `location`, `updatedAt`), public comment summary, and `/uploads/**` cache headers | Power Local-First 0ms personal snack lookup, 5-second single-page quick logging, and eliminate home-screen request storms |
+
+## Repurchase Pro Features Addendum (V12, 2026-11-29)
+
+- `POST /api/records/merge-food`: user-level duplicate snack merge. Body `{ userId, sourceFoodItemId, targetFoodItemId }` migrates all of `userId`'s non-deleted records from `sourceFoodItemId` to `targetFoodItemId` (rejecting identical IDs or non-positive IDs with `400`, missing food items with `404`), returning `{ sourceFoodItemId, targetFoodItemId, targetFoodName, migratedCount }`.
+- `POST /api/auth/recovery-code`: body `{ userId }` generates (or returns existing) unique `SNK-XXXX-XXXX` recovery code for that anonymous user.
+- `POST /api/auth/recover`: body `{ recoveryCode, deviceInstallId? }` recovers the matching account and binds the current `deviceInstallId` if provided, returning `{ userId, deviceInstallId, recoveryCode, created }` (or `404` if invalid).
+- `GET /api/foods/barcode/{barcode}?userId=`: optional `userId` query param allows matching the creator's own `pending` packaged products in addition to globally `approved` items.
+- `verdict` now accepts 4 values: `repurchase`, `neutral`, `avoid`, and `wishlist` (想买/种草清单).
+- `POST /api/records/quick` accepts optional `foodBarcode`, reuses an existing matching barcode food item when present, and all record history/sync responses include `foodBarcode`.
+
+| Date | Author | Scope | Reason |
+| --- | --- | --- | --- |
+| 2026-11-29 | Antigravity | Add V12 endpoints (`/api/records/merge-food`, `/api/auth/recovery-code`, `/api/auth/recover`), creator-visible barcode lookup, `wishlist` verdict, and `foodBarcode` sync field | Support duplicate snack merging, cross-device anonymous recovery, local+cloud barcode lookup, and wishlist tracking |

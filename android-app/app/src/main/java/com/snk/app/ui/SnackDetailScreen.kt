@@ -3,6 +3,7 @@ package com.snk.app.ui
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,11 +21,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.CallMerge
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -41,6 +44,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -48,14 +52,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.snk.app.SnkApplication
 import com.snk.app.data.food.FoodSearchItem
+import com.snk.app.data.record.FoodMergeResult
 import com.snk.app.data.record.FoodRecordDeleteResult
 import com.snk.app.data.record.FoodRecordHistoryItem
+import com.snk.app.data.record.VERDICT_REPURCHASE
+import com.snk.app.data.record.VERDICT_WISHLIST
 import com.snk.app.ui.theme.CardWhite
 import com.snk.app.ui.theme.EspressoText
 import com.snk.app.ui.theme.LightMutedBrown
@@ -63,6 +70,9 @@ import com.snk.app.ui.theme.MutedBrown
 import com.snk.app.ui.theme.SoftBeige
 import com.snk.app.ui.theme.StarGold
 import com.snk.app.ui.theme.Terracotta
+import com.snk.app.ui.theme.VerdictGreen
+import com.snk.app.ui.theme.VerdictGreenBg
+import com.snk.app.ui.theme.VerdictPurple
 import com.snk.app.ui.theme.VerdictRed
 import com.snk.app.ui.theme.WarmCream
 import java.util.Locale
@@ -76,6 +86,7 @@ fun SnackDetailScreen(
     onBack: () -> Unit,
     onRecordAgain: (FoodSearchItem) -> Unit,
     onEditRecord: (FoodRecordHistoryItem) -> Unit,
+    onMergedToTarget: (Long) -> Unit = { onBack() },
 ) {
     val context = LocalContext.current
     val application = context.applicationContext as SnkApplication
@@ -89,9 +100,16 @@ fun SnackDetailScreen(
     val group = remember(snackGroups, foodItemId) {
         snackGroups.firstOrNull { it.foodItemId == foodItemId }
     }
+    val mergeCandidates = remember(snackGroups, foodItemId) {
+        snackGroups.filter { it.foodItemId != foodItemId && it.foodItemId > 0L }
+    }
 
     var recordToDelete by remember { mutableStateOf<FoodRecordHistoryItem?>(null) }
-    var deleteError by remember { mutableStateOf<String?>(null) }
+    var actionFeedback by remember { mutableStateOf<String?>(null) }
+    var showMergeDialog by remember { mutableStateOf(false) }
+    var isMerging by remember { mutableStateOf(false) }
+    var viewerImages by remember { mutableStateOf<List<String>>(emptyList()) }
+    var viewerStartIndex by remember { mutableIntStateOf(0) }
 
     Column(
         modifier = Modifier
@@ -116,6 +134,16 @@ fun SnackDetailScreen(
                 color = EspressoText,
                 modifier = Modifier.weight(1f),
             )
+            if (group != null && foodItemId > 0L && mergeCandidates.isNotEmpty()) {
+                TextButton(
+                    onClick = { showMergeDialog = true },
+                    enabled = !isMerging,
+                ) {
+                    Icon(Icons.Outlined.CallMerge, contentDescription = null, modifier = Modifier.size(16.dp), tint = MutedBrown)
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("合并重复", style = MaterialTheme.typography.labelMedium, color = MutedBrown)
+                }
+            }
         }
 
         if (group == null) {
@@ -126,6 +154,14 @@ fun SnackDetailScreen(
                 }
             }
             return
+        }
+
+        val allHeroPhotos = remember(group) {
+            group.records.flatMap { r ->
+                r.images.map { it.imageUrl }
+            }.ifEmpty {
+                listOfNotNull(group.displayImageUrl)
+            }.distinct()
         }
 
         LazyColumn(
@@ -152,6 +188,10 @@ fun SnackDetailScreen(
                                 contentDescription = group.foodName,
                                 size = 84.dp,
                                 cornerRadius = 16.dp,
+                                modifier = Modifier.clickable(enabled = allHeroPhotos.isNotEmpty()) {
+                                    viewerImages = allHeroPhotos
+                                    viewerStartIndex = 0
+                                },
                             )
                             Column(
                                 modifier = Modifier.weight(1f),
@@ -168,6 +208,7 @@ fun SnackDetailScreen(
                                         group.foodBrand?.takeIf { it.isNotBlank() }?.let { append(it).append(" · ") }
                                         append(categoryDisplayLabel(group.foodCategory))
                                         group.foodSubcategory?.takeIf { it.isNotBlank() }?.let { append(" / ").append(it) }
+                                        group.foodBarcode?.takeIf { it.isNotBlank() }?.let { append(" · 条码 $it") }
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MutedBrown,
@@ -177,18 +218,20 @@ fun SnackDetailScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     VerdictBadge(verdict = group.latestVerdict)
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Outlined.Star, contentDescription = null, tint = StarGold, modifier = Modifier.size(16.dp))
-                                        Text(
-                                            text = String.format(Locale.US, "%.1f", group.averageRating),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = EspressoText,
-                                        )
+                                    if (!group.isWishlistOnly) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(Icons.Outlined.Star, contentDescription = null, tint = StarGold, modifier = Modifier.size(16.dp))
+                                            Text(
+                                                text = String.format(Locale.US, "%.1f", group.averageRating),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = EspressoText,
+                                            )
+                                        }
                                     }
                                     Surface(shape = RoundedCornerShape(10.dp), color = SoftBeige) {
                                         Text(
-                                            text = "已买 ${group.purchaseCount} 次",
+                                            text = if (group.isWishlistOnly) "种草待买" else "已买 ${group.purchaseCount} 次",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MutedBrown,
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
@@ -197,7 +240,8 @@ fun SnackDetailScreen(
                                 }
                             }
                         }
-                        // Stat Strip
+
+                        // Smart Price History & Stat Strip (Feature #8)
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -205,8 +249,14 @@ fun SnackDetailScreen(
                                 .padding(horizontal = 16.dp, vertical = 10.dp),
                         ) {
                             val statText = buildList {
-                                add("最近购买：${formatRelativeSnackTime(group.latestRecordTime)}")
-                                group.commonPrice?.let { add("常见价：¥${String.format(Locale.US, "%.1f", it)}") }
+                                add("最近：${formatRelativeSnackTime(group.latestRecordTime)}")
+                                if (group.priceCount >= 2 && group.minPrice != null && group.avgPrice != null) {
+                                    val locSuffix = group.minPriceLocation?.let { "($it)" }.orEmpty()
+                                    add("最低价 ¥${String.format(Locale.US, "%.1f", group.minPrice)}$locSuffix · 均价 ¥${String.format(Locale.US, "%.1f", group.avgPrice)}")
+                                } else if (group.minPrice != null) {
+                                    val locSuffix = group.minPriceLocation?.let { "($it)" }.orEmpty()
+                                    add("参考价 ¥${String.format(Locale.US, "%.1f", group.minPrice)}$locSuffix")
+                                }
                                 if (group.topTags.isNotEmpty()) {
                                     add("标签：${group.topTags.take(3).joinToString(" · ")}")
                                 }
@@ -216,6 +266,42 @@ fun SnackDetailScreen(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MutedBrown,
                             )
+                        }
+                    }
+                }
+            }
+
+            // Wishlist quick-convert CTA banner (Feature #5)
+            if (group.isWishlistOnly && group.records.isNotEmpty()) {
+                item {
+                    val wishRecord = group.records.first()
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = VerdictGreenBg,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "买到尝过了？一键转成正式评价",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold,
+                                color = VerdictGreen,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Button(
+                                onClick = {
+                                    onEditRecord(wishRecord.copy(verdict = VERDICT_REPURCHASE, rating = 5))
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = VerdictGreen),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            ) {
+                                Text("写评价", style = MaterialTheme.typography.labelMedium)
+                            }
                         }
                     }
                 }
@@ -231,15 +317,24 @@ fun SnackDetailScreen(
                 )
             }
 
-            deleteError?.let { msg ->
+            actionFeedback?.let { msg ->
                 item {
                     Text(text = msg, style = MaterialTheme.typography.bodySmall, color = VerdictRed)
                 }
             }
 
             items(group.records, key = { "detail-record-${it.id}" }) { record ->
+                val isLowestPrice = group.priceCount >= 2 &&
+                    record.price != null &&
+                    group.minPrice != null &&
+                    record.price == group.minPrice
                 TimelineRecordCard(
                     record = record,
+                    isLowestPrice = isLowestPrice,
+                    onClickImage = { urls, index ->
+                        viewerImages = urls
+                        viewerStartIndex = index
+                    },
                     onEdit = { onEditRecord(record) },
                     onDelete = { recordToDelete = record },
                 )
@@ -262,7 +357,16 @@ fun SnackDetailScreen(
                     onClick = {
                         val shareText = buildString {
                             append("SNK 零食本推荐：${group.foodName}\n")
-                            append("结论：${verdictDisplayLabel(group.latestVerdict)} · ★ ${String.format(Locale.US, "%.1f", group.averageRating)}（买过 ${group.purchaseCount} 次）\n")
+                            append("结论：${verdictDisplayLabel(group.latestVerdict)}")
+                            if (!group.isWishlistOnly) {
+                                append(" · ★ ${String.format(Locale.US, "%.1f", group.averageRating)}（买过 ${group.purchaseCount} 次）")
+                            }
+                            append('\n')
+                            group.minPrice?.let {
+                                append("参考最低价：¥${String.format(Locale.US, "%.1f", it)}")
+                                group.minPriceLocation?.let { loc -> append("（$loc）") }
+                                append('\n')
+                            }
                             group.latestComment?.let { append("评价：$it\n") }
                         }
                         val intent = Intent(Intent.ACTION_SEND).apply {
@@ -292,6 +396,91 @@ fun SnackDetailScreen(
         }
     }
 
+    // Full-screen zoomable photo lightbox (Feature #2)
+    if (viewerImages.isNotEmpty()) {
+        FullScreenImageViewerDialog(
+            imageUrls = viewerImages,
+            initialIndex = viewerStartIndex,
+            onDismiss = { viewerImages = emptyList() },
+        )
+    }
+
+    // Merge duplicate snack picker dialog (Feature #1)
+    if (showMergeDialog && group != null) {
+        AlertDialog(
+            onDismissRequest = { if (!isMerging) showMergeDialog = false },
+            title = { Text("合并「${group.foodName}」到...") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "选择一个目标零食，当前 ${group.purchaseCount} 条记录将全部并入目标档案（同款不再重复占两条卡片）。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MutedBrown,
+                    )
+                    mergeCandidates.take(8).forEach { target ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = SoftBeige,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = !isMerging) {
+                                    val uid = sessionUserId ?: return@clickable
+                                    coroutineScope.launch {
+                                        isMerging = true
+                                        when (
+                                            val res = application.container.snackBookRepository.mergeSnacks(
+                                                userId = uid,
+                                                sourceFoodItemId = foodItemId,
+                                                targetFoodItemId = target.foodItemId,
+                                            )
+                                        ) {
+                                            is FoodMergeResult.Success -> {
+                                                showMergeDialog = false
+                                                onMergedToTarget(target.foodItemId)
+                                            }
+
+                                            is FoodMergeResult.Failure -> {
+                                                actionFeedback = res.message
+                                                showMergeDialog = false
+                                            }
+                                        }
+                                        isMerging = false
+                                    }
+                                },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = target.foodName,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "买过 ${target.purchaseCount} 次 · ${verdictDisplayLabel(target.latestVerdict)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MutedBrown,
+                                    )
+                                }
+                                Text("选这个", style = MaterialTheme.typography.labelMedium, color = Terracotta, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showMergeDialog = false }, enabled = !isMerging) {
+                    Text("取消")
+                }
+            },
+        )
+    }
+
     recordToDelete?.let { target ->
         AlertDialog(
             onDismissRequest = { recordToDelete = null },
@@ -308,8 +497,8 @@ fun SnackDetailScreen(
                                     userId = target.userId,
                                 )
                             ) {
-                                is FoodRecordDeleteResult.Success -> deleteError = null
-                                is FoodRecordDeleteResult.Failure -> deleteError = res.message
+                                is FoodRecordDeleteResult.Success -> actionFeedback = null
+                                is FoodRecordDeleteResult.Failure -> actionFeedback = res.message
                             }
                         }
                     },
@@ -327,6 +516,8 @@ fun SnackDetailScreen(
 @Composable
 private fun TimelineRecordCard(
     record: FoodRecordHistoryItem,
+    isLowestPrice: Boolean,
+    onClickImage: (List<String>, Int) -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -336,7 +527,6 @@ private fun TimelineRecordCard(
             .height(IntrinsicSize.Min),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // Left timeline rail
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.width(16.dp).fillMaxHeight(),
@@ -346,7 +536,7 @@ private fun TimelineRecordCard(
                 modifier = Modifier
                     .size(10.dp)
                     .clip(CircleShape)
-                    .background(Terracotta),
+                    .background(if (record.verdict == VERDICT_WISHLIST) VerdictPurple else Terracotta),
             )
             Box(
                 modifier = Modifier
@@ -380,25 +570,42 @@ private fun TimelineRecordCard(
                             style = MaterialTheme.typography.bodySmall,
                             color = MutedBrown,
                         )
-                        Text(
-                            text = "★".repeat(record.rating.coerceIn(1, 5)) + " ${record.rating}分",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Bold,
-                            color = StarGold,
-                        )
-                    }
-                    val priceLoc = buildList {
-                        record.price?.let { add("¥${String.format(Locale.US, "%.1f", it)}") }
-                        record.location?.takeIf { it.isNotBlank() }?.let { add(it) }
-                    }.joinToString(" · ")
-                    if (priceLoc.isNotBlank()) {
-                        Surface(shape = RoundedCornerShape(10.dp), color = SoftBeige) {
+                        if (record.verdict == VERDICT_WISHLIST) {
+                            VerdictBadge(verdict = VERDICT_WISHLIST)
+                        } else {
                             Text(
-                                text = priceLoc,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MutedBrown,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                text = "★".repeat(record.rating.coerceIn(1, 5)) + " ${record.rating}分",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold,
+                                color = StarGold,
                             )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (isLowestPrice) {
+                            Surface(shape = RoundedCornerShape(8.dp), color = VerdictGreenBg) {
+                                Text(
+                                    text = "历史最低",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = VerdictGreen,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                        val priceLoc = buildList {
+                            record.price?.let { add("¥${String.format(Locale.US, "%.1f", it)}") }
+                            record.location?.takeIf { it.isNotBlank() }?.let { add(it) }
+                        }.joinToString(" · ")
+                        if (priceLoc.isNotBlank()) {
+                            Surface(shape = RoundedCornerShape(10.dp), color = SoftBeige) {
+                                Text(
+                                    text = priceLoc,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MutedBrown,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -411,25 +618,30 @@ private fun TimelineRecordCard(
                     )
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    Text(
-                        text = record.comment?.takeIf { it.isNotBlank() } ?: "（无文字备注）",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (record.comment.isNullOrBlank()) LightMutedBrown else EspressoText,
-                        modifier = Modifier.weight(1f),
-                    )
-                    val recordPhoto = record.images.firstOrNull()?.thumbnailUrl ?: record.images.firstOrNull()?.imageUrl
-                    if (!recordPhoto.isNullOrBlank()) {
-                        SnackThumbnail(
-                            imageUrl = recordPhoto,
-                            contentDescription = record.foodName,
-                            size = 64.dp,
-                            cornerRadius = 12.dp,
-                        )
+                Text(
+                    text = record.comment?.takeIf { it.isNotBlank() } ?: "（无文字备注）",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (record.comment.isNullOrBlank()) LightMutedBrown else EspressoText,
+                )
+
+                // Multi-photo row (tap any photo for full-screen pinch-zoom preview!)
+                if (record.images.isNotEmpty()) {
+                    val fullUrls = record.images.map { it.imageUrl }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        record.images.forEachIndexed { idx, img ->
+                            SnackThumbnail(
+                                imageUrl = img.thumbnailUrl ?: img.imageUrl,
+                                contentDescription = "${record.foodName} 图${idx + 1}",
+                                size = 72.dp,
+                                cornerRadius = 12.dp,
+                                modifier = Modifier.clickable { onClickImage(fullUrls, idx) },
+                            )
+                        }
                     }
                 }
 
@@ -438,21 +650,27 @@ private fun TimelineRecordCard(
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    val statusLabel = buildString {
+                        if (record.id < 0L) append("同步中 · ")
+                        append(if (record.isPublic) "公开" else "仅自己")
+                    }
                     Text(
-                        text = if (record.isPublic) "公开" else "仅自己",
+                        text = statusLabel,
                         style = MaterialTheme.typography.labelSmall,
                         color = LightMutedBrown,
                         modifier = Modifier.weight(1f),
                     )
-                    Text(
-                        text = "编辑",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Terracotta,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .clickable(onClick = onEdit)
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                    )
+                    if (record.id > 0L) {
+                        Text(
+                            text = "编辑",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Terracotta,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clickable(onClick = onEdit)
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
                     Text(
                         text = "删除",
                         style = MaterialTheme.typography.labelMedium,

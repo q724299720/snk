@@ -345,3 +345,4 @@
 | 2026-06-21 | Codex | 增加 `FoodRecordComment` 评论模型 | Phase 5 公开记录流需要最小评论能力，并保持私有记录不暴露社区评论 |
 | 2026-06-21 | Codex | 明确 `FoodRecord.comment` 长度上限 | Phase 5 稳定性优化需要限制记录备注体积，避免超长文本增加请求、存储和分享成本 |
 | 2026-11-29 | Antigravity | V11 迁移：为 `food_records` 增加 `verdict`、`quick_tags`、`updated_at` 与增量同步索引 `idx_food_records_user_updated_at`，为 `food_items` 增加统一表达式 GIN 索引 `idx_food_items_search_blob_trgm`；Android Room 升级 v3 新增 `cached_food_records` 个人记录镜像表 | 支撑客户端本地 0ms 检索、增量同步与修复搜索 GIN 索引失效问题 |
+| 2026-11-29 | Antigravity | V12 迁移：`food_records.verdict` 检查约束扩展支持 `wishlist`；`users` 表新增 `recovery_code` 及唯一部分索引 `uk_users_recovery_code`；Android Room 升级 v4 新增 `food_barcode`、`images_serialized`、`pinyin_blob` 与草稿离线建品/多图字段 | 支撑想买种草清单、换机迁移码、拼音首字母秒搜、条码本地秒查、多图与零等待离线上传 |

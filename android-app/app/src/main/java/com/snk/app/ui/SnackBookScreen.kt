@@ -37,9 +37,11 @@ import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -79,16 +81,20 @@ import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
 import com.snk.app.SnkApplication
 import com.snk.app.data.draft.DraftSyncStatus
+import com.snk.app.data.food.BarcodeLookupResult
 import com.snk.app.data.food.FoodOcrSearchResult
 import com.snk.app.data.food.FoodReportResult
 import com.snk.app.data.food.FoodSearchItem
 import com.snk.app.data.food.FoodSearchResult
 import com.snk.app.data.food.OcrSearchQueryBuilder
 import com.snk.app.data.record.SnackGroupSummary
+import com.snk.app.data.record.SnackSortOption
 import com.snk.app.data.record.VERDICT_AVOID
 import com.snk.app.data.record.VERDICT_NEUTRAL
 import com.snk.app.data.record.VERDICT_REPURCHASE
+import com.snk.app.data.record.VERDICT_WISHLIST
 import com.snk.app.data.record.filterSnackGroups
+import com.snk.app.data.record.findLocalSnackByBarcode
 import com.snk.app.ui.theme.CardWhite
 import com.snk.app.ui.theme.EspressoText
 import com.snk.app.ui.theme.LightMutedBrown
@@ -101,6 +107,8 @@ import com.snk.app.ui.theme.VerdictAmber
 import com.snk.app.ui.theme.VerdictAmberBg
 import com.snk.app.ui.theme.VerdictGreen
 import com.snk.app.ui.theme.VerdictGreenBg
+import com.snk.app.ui.theme.VerdictPurple
+import com.snk.app.ui.theme.VerdictPurpleBg
 import com.snk.app.ui.theme.VerdictRed
 import com.snk.app.ui.theme.VerdictRedBg
 import com.snk.app.ui.theme.WarmCream
@@ -120,10 +128,13 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 fun SnackBookScreen(
     sessionState: SessionUiState,
     isSyncing: Boolean,
+    pendingScannedBarcode: String? = null,
+    onScannedBarcodeConsumed: () -> Unit = {},
+    onOpenBarcodeScanner: () -> Unit = {},
     onRequestSync: () -> Unit,
     onOpenSnackDetail: (Long) -> Unit,
     onQuickRecordExisting: (FoodSearchItem, Uri?) -> Unit,
-    onQuickRecordNew: (String, Uri?) -> Unit,
+    onQuickRecordNew: (String, String, Uri?) -> Unit,
     onOpenProfileDrafts: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -146,6 +157,7 @@ fun SnackBookScreen(
     var query by remember { mutableStateOf("") }
     var selectedVerdictFilter by remember { mutableStateOf<String?>(null) }
     var selectedCategoryFilter by remember { mutableStateOf<String?>(null) }
+    var sortOption by remember { mutableStateOf(SnackSortOption.RECENT) }
     var recentQueries by remember { mutableStateOf<List<String>>(emptyList()) }
 
     var remoteSearchState by remember { mutableStateOf<FoodSearchResult?>(null) }
@@ -161,24 +173,52 @@ fun SnackBookScreen(
     var reportTargetItem by remember { mutableStateOf<FoodSearchItem?>(null) }
     var reportReasonInput by remember { mutableStateOf("") }
     var reportFeedback by remember { mutableStateOf<String?>(null) }
+    var barcodeHitGroup by remember { mutableStateOf<SnackGroupSummary?>(null) }
+    var viewerImages by remember { mutableStateOf<List<String>>(emptyList()) }
 
     LaunchedEffect(Unit) {
         recentQueries = application.container.recentSearchStore.getRecentQueries()
     }
 
-    // 0ms instant local filter over cached Room snack groups
-    val filteredLocalGroups = remember(snackGroups, query, selectedVerdictFilter, selectedCategoryFilter) {
+    // Handle barcode returned from BarcodeScannerScreen (0ms local hit -> online catalog -> quick bind new!)
+    LaunchedEffect(pendingScannedBarcode, snackGroups) {
+        val code = pendingScannedBarcode?.trim().orEmpty()
+        if (code.isBlank()) return@LaunchedEffect
+        onScannedBarcodeConsumed()
+        val localHit = findLocalSnackByBarcode(snackGroups, code)
+        if (localHit != null) {
+            barcodeHitGroup = localHit
+            return@LaunchedEffect
+        }
+        ocrStatusMessage = "正在查询条码 $code..."
+        when (val remote = application.container.foodSearchRepository.lookupByBarcode(code, sessionUserId)) {
+            is BarcodeLookupResult.Found -> {
+                ocrStatusMessage = null
+                onQuickRecordExisting(remote.item, null)
+            }
+
+            BarcodeLookupResult.NotFound, is BarcodeLookupResult.Failure -> {
+                ocrStatusMessage = "条码 $code 暂无记录，已为你绑定条码，填个名称即可保存。"
+                onQuickRecordNew("", code, null)
+            }
+        }
+    }
+
+    // 0ms instant local filter + Pinyin match + Sort over cached Room snack groups
+    val filteredLocalGroups = remember(snackGroups, query, selectedVerdictFilter, selectedCategoryFilter, sortOption) {
         filterSnackGroups(
             groups = snackGroups,
             query = query,
             verdictFilter = if (query.isBlank()) selectedVerdictFilter else null,
             categoryFilter = if (query.isBlank()) selectedCategoryFilter else null,
+            sortOption = sortOption,
         )
     }
 
     val totalCount = snackGroups.size
     val repurchaseCount = remember(snackGroups) { snackGroups.count { it.latestVerdict == VERDICT_REPURCHASE } }
     val avoidCount = remember(snackGroups) { snackGroups.count { it.latestVerdict == VERDICT_AVOID } }
+    val wishlistCount = remember(snackGroups) { snackGroups.count { it.latestVerdict == VERDICT_WISHLIST } }
     val neutralCount = remember(snackGroups) { snackGroups.count { it.latestVerdict == VERDICT_NEUTRAL } }
 
     // Async remote catalog search (non-blocking, local results already visible at 0ms)
@@ -217,7 +257,6 @@ fun SnackBookScreen(
             ocrSuggestedQueries = displayQueries
             when (val result = application.container.foodSearchRepository.searchByRecognizedText(rawText, sessionUserId)) {
                 is FoodOcrSearchResult.Success -> {
-                    // Reuse returned search result directly without re-triggering debounce HTTP!
                     val matched = result.matchedQuery.ifBlank { displayQueries.firstOrNull().orEmpty() }
                     skipNextRemoteQuery = matched
                     remoteSearchState = result.result
@@ -281,7 +320,7 @@ fun SnackBookScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 92.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Header
+            // Header + Sort toggle + Sync icon
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -303,17 +342,47 @@ fun SnackBookScreen(
                             )
                         }
                     }
-                    IconButton(onClick = onRequestSync, enabled = !isSyncing) {
-                        Icon(
-                            imageVector = Icons.Outlined.Refresh,
-                            contentDescription = "同步记录",
-                            tint = if (isSyncing) LightMutedBrown else MutedBrown,
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        // Sort option cycler (Feature #3)
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = SoftBeige,
+                            modifier = Modifier.clickable {
+                                val values = SnackSortOption.entries
+                                sortOption = values[(sortOption.ordinal + 1) % values.size]
+                            },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.SwapVert,
+                                    contentDescription = "切换排序",
+                                    tint = MutedBrown,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = sortOption.label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = EspressoText,
+                                )
+                            }
+                        }
+                        IconButton(onClick = onRequestSync, enabled = !isSyncing) {
+                            Icon(
+                                imageVector = Icons.Outlined.Refresh,
+                                contentDescription = "同步记录",
+                                tint = if (isSyncing) LightMutedBrown else MutedBrown,
+                            )
+                        }
                     }
                 }
             }
 
-            // Search bar with inline OCR Camera & Gallery icons
+            // Search bar with inline Barcode Scan + OCR Camera + Gallery icons
             item {
                 OutlinedTextField(
                     value = query,
@@ -327,7 +396,7 @@ fun SnackBookScreen(
                     modifier = Modifier.fillMaxWidth(),
                     placeholder = {
                         Text(
-                            text = "搜买过的零食 / 品牌 / 评价...",
+                            text = "搜零食 / 品牌 / 拼音首字母...",
                             style = MaterialTheme.typography.bodyMedium,
                             color = LightMutedBrown,
                             maxLines = 1,
@@ -369,6 +438,18 @@ fun SnackBookScreen(
                                         contentDescription = "清空",
                                         tint = MutedBrown,
                                         modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            } else {
+                                IconButton(
+                                    onClick = onOpenBarcodeScanner,
+                                    modifier = Modifier.size(34.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.QrCodeScanner,
+                                        contentDescription = "扫条形码",
+                                        tint = EspressoText,
+                                        modifier = Modifier.size(20.dp),
                                     )
                                 }
                             }
@@ -417,7 +498,7 @@ fun SnackBookScreen(
                 )
             }
 
-            // OCR status / suggestions banner
+            // OCR / Barcode status banner
             if (isOcrProcessing || !ocrStatusMessage.isNullOrBlank()) {
                 item {
                     Surface(
@@ -454,7 +535,6 @@ fun SnackBookScreen(
 
             // MODE A: HOME VIEW (query is blank)
             if (query.isBlank()) {
-                // Quick Filter Chips Row
                 item {
                     Row(
                         modifier = Modifier
@@ -496,6 +576,17 @@ fun SnackBookScreen(
                                 selectedVerdictFilter = if (selectedVerdictFilter == VERDICT_AVOID) null else VERDICT_AVOID
                             },
                         )
+                        QuickFilterPill(
+                            label = "想买 $wishlistCount",
+                            selected = selectedVerdictFilter == VERDICT_WISHLIST,
+                            selectedBg = VerdictPurple,
+                            selectedFg = Color.White,
+                            unselectedBg = VerdictPurpleBg,
+                            unselectedFg = VerdictPurple,
+                            onClick = {
+                                selectedVerdictFilter = if (selectedVerdictFilter == VERDICT_WISHLIST) null else VERDICT_WISHLIST
+                            },
+                        )
                         if (neutralCount > 0) {
                             QuickFilterPill(
                                 label = "一般 $neutralCount",
@@ -528,7 +619,6 @@ fun SnackBookScreen(
                     }
                 }
 
-                // Compact Pending Drafts Banner
                 if (pendingDraftCount > 0) {
                     item {
                         Surface(
@@ -544,7 +634,7 @@ fun SnackBookScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = "有 $pendingDraftCount 条离线草稿待上传，点击查看",
+                                    text = "有 $pendingDraftCount 条记录正在后台上传/同步，点击查看",
                                     style = MaterialTheme.typography.bodySmall,
                                     fontWeight = FontWeight.Medium,
                                     color = VerdictAmber,
@@ -555,42 +645,6 @@ fun SnackBookScreen(
                                     tint = VerdictAmber,
                                     modifier = Modifier.size(16.dp),
                                 )
-                            }
-                        }
-                    }
-                }
-
-                // Recent Searches quick strip (compact)
-                if (recentQueries.isNotEmpty() && snackGroups.size < 3) {
-                    item {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "常搜：",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = LightMutedBrown,
-                            )
-                            recentQueries.take(6).forEach { recent ->
-                                AssistChip(
-                                    onClick = { query = recent },
-                                    label = { Text(recent, style = MaterialTheme.typography.labelSmall) },
-                                )
-                            }
-                            TextButton(
-                                onClick = {
-                                    coroutineScope.launch {
-                                        application.container.recentSearchStore.clearRecentQueries()
-                                        recentQueries = emptyList()
-                                    }
-                                },
-                                contentPadding = PaddingValues(horizontal = 6.dp),
-                            ) {
-                                Text("清空", style = MaterialTheme.typography.labelSmall, color = LightMutedBrown)
                             }
                         }
                     }
@@ -617,16 +671,16 @@ fun SnackBookScreen(
                                 )
                                 Text(
                                     text = if (snackGroups.isEmpty()) {
-                                        "点右下角「+ 记一笔」或上方搜索/拍包装，记下你的第一包零食评价，以后复购 1 秒就能查到。"
+                                        "点右下角「+ 记一笔」或上方扫条码/拍包装，记下你的第一包零食评价，以后复购 1 秒就能查到。"
                                     } else {
-                                        "试试切换筛选条件，或者直接在上方搜索框输入关键词。"
+                                        "试试切换筛选条件，或者直接在上方搜索框输入关键词/拼音首字母。"
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MutedBrown,
                                 )
                                 if (snackGroups.isEmpty()) {
                                     Button(
-                                        onClick = { onQuickRecordNew("", null) },
+                                        onClick = { onQuickRecordNew("", "", null) },
                                         shape = RoundedCornerShape(14.dp),
                                         colors = ButtonDefaults.buttonColors(containerColor = Terracotta),
                                     ) {
@@ -641,13 +695,19 @@ fun SnackBookScreen(
                         HomeSnackGroupCard(
                             group = group,
                             onClick = { onOpenSnackDetail(group.foodItemId) },
+                            onClickPhoto = {
+                                val urls = group.records.flatMap { r -> r.images.map { it.imageUrl } }
+                                    .ifEmpty { listOfNotNull(group.displayImageUrl) }
+                                    .distinct()
+                                if (urls.isNotEmpty()) {
+                                    viewerImages = urls
+                                }
+                            },
                         )
                     }
                 }
             } else {
                 // MODE B: INSTANT REPURCHASE SEARCH VIEW (query is non-blank)
-
-                // Section 1: 0ms Local Bought Snacks
                 item {
                     Surface(
                         shape = RoundedCornerShape(20.dp),
@@ -696,7 +756,6 @@ fun SnackBookScreen(
                     }
                 }
 
-                // Section 2: Remote Catalog Other Flavors
                 item {
                     Text(
                         text = if (isRemoteSearching) "零食库其他口味 · 加载中..." else "零食库其他口味",
@@ -755,14 +814,13 @@ fun SnackBookScreen(
                     }
                 }
 
-                // Bottom Quick Create Banner
                 item {
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = SoftBeige,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onQuickRecordNew(query.trim(), lastOcrPhotoUri) },
+                            .clickable { onQuickRecordNew(query.trim(), "", lastOcrPhotoUri) },
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
@@ -793,7 +851,7 @@ fun SnackBookScreen(
 
         // Floating Action Button: + 记一笔
         ExtendedFloatingActionButton(
-            onClick = { onQuickRecordNew(query.trim(), lastOcrPhotoUri) },
+            onClick = { onQuickRecordNew(query.trim(), "", lastOcrPhotoUri) },
             containerColor = Terracotta,
             contentColor = Color.White,
             shape = RoundedCornerShape(24.dp),
@@ -805,7 +863,84 @@ fun SnackBookScreen(
         )
     }
 
-    // Subtle on-demand Report Dialog (no more permanent giant card!)
+    // Instant Barcode Local Hit Supermarket Decision Popup (Feature #6)
+    barcodeHitGroup?.let { hit ->
+        AlertDialog(
+            onDismissRequest = { barcodeHitGroup = null },
+            title = {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(hit.foodName, modifier = Modifier.weight(1f))
+                    VerdictBadge(verdict = hit.latestVerdict)
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = if (hit.isWishlistOnly) {
+                            "这款在你的想买清单里！"
+                        } else {
+                            "你买过 ${hit.purchaseCount} 次 · 均分 ★${String.format(Locale.US, "%.1f", hit.averageRating)} · 最近 ${formatRelativeSnackTime(hit.latestRecordTime)}"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = EspressoText,
+                    )
+                    hit.minPrice?.let {
+                        val loc = hit.minPriceLocation?.let { l -> "（$l）" }.orEmpty()
+                        Text(
+                            text = "历史最低价：¥${String.format(Locale.US, "%.1f", it)}$loc",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = VerdictGreen,
+                        )
+                    }
+                    hit.latestComment?.let {
+                        Text(
+                            text = "上次评价：“$it”",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MutedBrown,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val target = hit
+                        barcodeHitGroup = null
+                        onOpenSnackDetail(target.foodItemId)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Terracotta),
+                ) {
+                    Text("看档案")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        val target = hit
+                        barcodeHitGroup = null
+                        onQuickRecordExisting(target.toFoodSearchItem(), null)
+                    },
+                ) {
+                    Text("再记一笔", color = EspressoText)
+                }
+            },
+        )
+    }
+
+    // Fullscreen image viewer
+    if (viewerImages.isNotEmpty()) {
+        FullScreenImageViewerDialog(
+            imageUrls = viewerImages,
+            initialIndex = 0,
+            onDismiss = { viewerImages = emptyList() },
+        )
+    }
+
+    // On-demand Report Dialog
     reportTargetItem?.let { target ->
         AlertDialog(
             onDismissRequest = { reportTargetItem = null },
@@ -845,13 +980,8 @@ fun SnackBookScreen(
                                     reason = reason,
                                 )
                             ) {
-                                is FoodReportResult.Success -> {
-                                    reportTargetItem = null
-                                }
-
-                                is FoodReportResult.Failure -> {
-                                    reportFeedback = res.message
-                                }
+                                is FoodReportResult.Success -> reportTargetItem = null
+                                is FoodReportResult.Failure -> reportFeedback = res.message
                             }
                         }
                     },
@@ -897,6 +1027,7 @@ private fun QuickFilterPill(
 private fun HomeSnackGroupCard(
     group: SnackGroupSummary,
     onClick: () -> Unit,
+    onClickPhoto: () -> Unit,
 ) {
     Card(
         modifier = Modifier
@@ -918,6 +1049,7 @@ private fun HomeSnackGroupCard(
                 contentDescription = group.foodName,
                 size = 76.dp,
                 cornerRadius = 14.dp,
+                modifier = Modifier.clickable(onClick = onClickPhoto),
             )
             Column(
                 modifier = Modifier.weight(1f),
@@ -943,20 +1075,33 @@ private fun HomeSnackGroupCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Star,
-                        contentDescription = null,
-                        tint = StarGold,
-                        modifier = Modifier.size(16.dp),
-                    )
+                    if (!group.isWishlistOnly) {
+                        Icon(
+                            imageVector = Icons.Outlined.Star,
+                            contentDescription = null,
+                            tint = StarGold,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = String.format(Locale.US, "%.1f", group.averageRating),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Bold,
+                            color = EspressoText,
+                        )
+                    }
+                    val metaLine = buildString {
+                        if (group.isWishlistOnly) {
+                            append("种草待买")
+                        } else {
+                            append("买过 ${group.purchaseCount} 次")
+                        }
+                        append(" · ${formatRelativeSnackTime(group.latestRecordTime)}")
+                        group.minPrice?.let {
+                            append(" · ¥${String.format(Locale.US, "%.1f", it)}")
+                        }
+                    }
                     Text(
-                        text = String.format(Locale.US, "%.1f", group.averageRating),
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Bold,
-                        color = EspressoText,
-                    )
-                    Text(
-                        text = "买过 ${group.purchaseCount} 次 · ${formatRelativeSnackTime(group.latestRecordTime)}",
+                        text = metaLine,
                         style = MaterialTheme.typography.bodySmall,
                         color = MutedBrown,
                         maxLines = 1,
@@ -1036,12 +1181,14 @@ private fun BoughtSearchHitCard(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             VerdictBadge(verdict = group.latestVerdict)
-                            Text(
-                                text = "★ ${String.format(Locale.US, "%.1f", group.averageRating)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Bold,
-                                color = EspressoText,
-                            )
+                            if (!group.isWishlistOnly) {
+                                Text(
+                                    text = "★ ${String.format(Locale.US, "%.1f", group.averageRating)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = EspressoText,
+                                )
+                            }
                             Text(
                                 text = "买过 ${group.purchaseCount} 次 · ${formatRelativeSnackTime(group.latestRecordTime)}",
                                 style = MaterialTheme.typography.labelSmall,

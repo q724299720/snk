@@ -63,6 +63,7 @@ import com.snk.app.data.record.RecordImageUploadResult
 import com.snk.app.data.record.VERDICT_AVOID
 import com.snk.app.data.record.VERDICT_NEUTRAL
 import com.snk.app.data.record.VERDICT_REPURCHASE
+import com.snk.app.data.record.VERDICT_WISHLIST
 import com.snk.app.ui.theme.CardWhite
 import com.snk.app.ui.theme.EspressoText
 import com.snk.app.ui.theme.MutedBrown
@@ -70,6 +71,7 @@ import com.snk.app.ui.theme.SoftBeige
 import com.snk.app.ui.theme.Terracotta
 import com.snk.app.ui.theme.VerdictAmber
 import com.snk.app.ui.theme.VerdictGreen
+import com.snk.app.ui.theme.VerdictPurple
 import com.snk.app.ui.theme.VerdictRed
 import com.snk.app.ui.theme.WarmCream
 import java.io.ByteArrayOutputStream
@@ -187,6 +189,7 @@ fun RecordEditScreen(
                 Triple(VERDICT_REPURCHASE, "会回购", VerdictGreen),
                 Triple(VERDICT_NEUTRAL, "一般", VerdictAmber),
                 Triple(VERDICT_AVOID, "避雷", VerdictRed),
+                Triple(VERDICT_WISHLIST, "想买", VerdictPurple),
             ).forEach { (value, label, color) ->
                 val selected = verdict == value
                 Surface(

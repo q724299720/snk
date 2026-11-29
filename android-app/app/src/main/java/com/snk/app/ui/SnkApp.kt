@@ -78,7 +78,9 @@ fun SnkApp() {
     // Navigation transient payloads
     var quickRecordExistingFood by remember { mutableStateOf<FoodSearchItem?>(null) }
     var quickRecordInitialName by remember { mutableStateOf("") }
+    var quickRecordInitialBarcode by remember { mutableStateOf("") }
     var quickRecordInitialPhoto by remember { mutableStateOf<Uri?>(null) }
+    var pendingScannedBarcode by remember { mutableStateOf<String?>(null) }
     var selectedDetailFoodId by remember { mutableLongStateOf(0L) }
     var selectedEditRecord by remember { mutableStateOf<FoodRecordHistoryItem?>(null) }
 
@@ -93,7 +95,7 @@ fun SnkApp() {
         if (isSyncing || userId <= 0L) return
         coroutineScope.launch {
             isSyncing = true
-            when (val res = application.container.snackBookRepository.syncNow(userId, forceFull)) {
+            when (application.container.snackBookRepository.syncNow(userId, forceFull)) {
                 is FoodRecordSyncResult.Success -> {
                     syncStatusText = "已同步云端最新记录"
                 }
@@ -141,9 +143,10 @@ fun SnkApp() {
         }
     }
 
-    fun openQuickRecord(existing: FoodSearchItem?, seedName: String, photoUri: Uri?) {
+    fun openQuickRecord(existing: FoodSearchItem?, seedName: String, seedBarcode: String, photoUri: Uri?) {
         quickRecordExistingFood = existing
         quickRecordInitialName = seedName
+        quickRecordInitialBarcode = seedBarcode
         quickRecordInitialPhoto = photoUri
         navController.navigate("quick_record")
     }
@@ -201,6 +204,9 @@ fun SnkApp() {
                     SnackBookScreen(
                         sessionState = sessionState,
                         isSyncing = isSyncing,
+                        pendingScannedBarcode = pendingScannedBarcode,
+                        onScannedBarcodeConsumed = { pendingScannedBarcode = null },
+                        onOpenBarcodeScanner = { navController.navigate("barcode_scanner") },
                         onRequestSync = {
                             sessionState.userIdOrNull()?.let { triggerSync(it, forceFull = true) }
                         },
@@ -209,10 +215,10 @@ fun SnkApp() {
                             navController.navigate("snack_detail")
                         },
                         onQuickRecordExisting = { item, ocrPhoto ->
-                            openQuickRecord(item, item.name, ocrPhoto)
+                            openQuickRecord(item, item.name, item.barcode.orEmpty(), ocrPhoto)
                         },
-                        onQuickRecordNew = { seedName, ocrPhoto ->
-                            openQuickRecord(null, seedName, ocrPhoto)
+                        onQuickRecordNew = { seedName, seedBarcode, ocrPhoto ->
+                            openQuickRecord(null, seedName, seedBarcode, ocrPhoto)
                         },
                         onOpenProfileDrafts = {
                             navigateToTab(SnkDestination.Profile.route)
@@ -224,7 +230,7 @@ fun SnkApp() {
                     DiscoverScreen(
                         sessionUserId = sessionState.userIdOrNull(),
                         onQuickRecordFood = { item ->
-                            openQuickRecord(item, item.name, null)
+                            openQuickRecord(item, item.name, item.barcode.orEmpty(), null)
                         },
                     )
                 }
@@ -238,6 +244,20 @@ fun SnkApp() {
                         onForceFullSync = {
                             sessionState.userIdOrNull()?.let { triggerSync(it, forceFull = true) }
                         },
+                        onAccountRecovered = { recoveredSession ->
+                            sessionState = SessionUiState.Remote(recoveredSession)
+                            triggerSync(recoveredSession.userId, forceFull = true)
+                        },
+                    )
+                }
+
+                composable("barcode_scanner") {
+                    BarcodeScannerScreen(
+                        onBarcodeDetected = { code ->
+                            pendingScannedBarcode = code
+                            navController.popBackStack()
+                        },
+                        onClose = { navController.popBackStack() },
                     )
                 }
 
@@ -245,6 +265,7 @@ fun SnkApp() {
                     QuickRecordScreen(
                         existingFood = quickRecordExistingFood,
                         initialName = quickRecordInitialName,
+                        initialBarcode = quickRecordInitialBarcode,
                         initialPhotoUri = quickRecordInitialPhoto,
                         sessionState = sessionState,
                         onClose = { navController.popBackStack() },
@@ -260,11 +281,14 @@ fun SnkApp() {
                         sessionUserId = sessionState.userIdOrNull(),
                         onBack = { navController.popBackStack() },
                         onRecordAgain = { item ->
-                            openQuickRecord(item, item.name, null)
+                            openQuickRecord(item, item.name, item.barcode.orEmpty(), null)
                         },
                         onEditRecord = { record ->
                             selectedEditRecord = record
                             navController.navigate("record_edit")
+                        },
+                        onMergedToTarget = { targetId ->
+                            selectedDetailFoodId = targetId
                         },
                     )
                 }

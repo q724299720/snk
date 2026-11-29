@@ -24,6 +24,16 @@ data class FoodRecordDraftEntity(
     val sourceType: String,
     @ColumnInfo(name = "is_public", defaultValue = "0")
     val isPublic: Boolean = false,
+    @ColumnInfo(name = "verdict", defaultValue = "'neutral'")
+    val verdict: String = "neutral",
+    @ColumnInfo(name = "quick_tags", defaultValue = "''")
+    val quickTagsRaw: String = "",
+    val price: Double? = null,
+    val location: String? = null,
+    @ColumnInfo(name = "local_image_paths", defaultValue = "''")
+    val localImagePathsRaw: String = "",
+    @ColumnInfo(name = "is_new_food", defaultValue = "0")
+    val isNewFood: Boolean = false,
     @ColumnInfo(name = "sync_status")
     val syncStatus: String,
     @ColumnInfo(name = "retry_count")

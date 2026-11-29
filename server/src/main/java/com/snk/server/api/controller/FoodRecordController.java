@@ -7,6 +7,8 @@ import com.snk.server.api.dto.FoodRecordHistoryResponse;
 import com.snk.server.api.dto.FoodRecordImageResponse;
 import com.snk.server.api.dto.FoodRecordResponse;
 import com.snk.server.api.dto.FoodRecordSyncResponse;
+import com.snk.server.api.dto.MergeUserFoodRecordsRequest;
+import com.snk.server.api.dto.MergeUserFoodRecordsResponse;
 import com.snk.server.api.dto.QuickCreateFoodRecordRequest;
 import com.snk.server.api.dto.UpdateFoodRecordRequest;
 import com.snk.server.domain.record.FoodRecordCreateCommand;
@@ -124,6 +126,7 @@ public class FoodRecordController {
 				request.foodItemType(),
 				request.foodCategory(),
 				request.foodSubcategory(),
+				request.foodBarcode(),
 				request.sourceType(),
 				request.isPublic(),
 				(short) request.rating(),
@@ -164,6 +167,16 @@ public class FoodRecordController {
 				)
 			)
 		);
+	}
+
+	@PostMapping("/merge-food")
+	public MergeUserFoodRecordsResponse mergeUserFoodRecords(@Valid @RequestBody MergeUserFoodRecordsRequest request) {
+		int migrated = foodRecordService.mergeUserFoodRecords(
+			request.userId(),
+			request.sourceFoodItemId(),
+			request.targetFoodItemId()
+		);
+		return new MergeUserFoodRecordsResponse(migrated, request.targetFoodItemId());
 	}
 
 	@DeleteMapping("/{recordId}")

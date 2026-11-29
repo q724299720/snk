@@ -34,7 +34,7 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 public class FoodRecordService {
 
-	private static final Set<String> ALLOWED_VERDICTS = Set.of("repurchase", "neutral", "avoid");
+	private static final Set<String> ALLOWED_VERDICTS = Set.of("repurchase", "neutral", "avoid", "wishlist");
 	private static final int MAX_QUICK_TAGS = 10;
 	private static final int MAX_QUICK_TAG_LENGTH = 20;
 
@@ -113,21 +113,30 @@ public class FoodRecordService {
 			if (category == null) {
 				category = "snack";
 			}
-			FoodSearchItem createdItem = manualFoodItemService.createPendingItem(
-				new CreateManualFoodItemCommand(
-					command.userId(),
-					foodName,
-					itemType,
-					category,
-					command.foodSubcategory(),
-					command.foodBrand(),
-					null,
-					coverThumb
-				)
-			);
-			foodItem = foodItemRepository.findById(createdItem.id())
-				.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Food item not found."));
-			sourceType = "manual";
+			String normalizedBarcode = normalizeOptionalText(command.foodBarcode());
+			FoodItemEntity existingByBarcode = (normalizedBarcode != null && "packaged_product".equals(itemType))
+				? foodItemRepository.findFirstByItemTypeAndBarcode("packaged_product", normalizedBarcode).orElse(null)
+				: null;
+			if (existingByBarcode != null) {
+				foodItem = existingByBarcode;
+				sourceType = "text_search";
+			} else {
+				FoodSearchItem createdItem = manualFoodItemService.createPendingItem(
+					new CreateManualFoodItemCommand(
+						command.userId(),
+						foodName,
+						itemType,
+						category,
+						command.foodSubcategory(),
+						command.foodBrand(),
+						normalizedBarcode,
+						coverThumb
+					)
+				);
+				foodItem = foodItemRepository.findById(createdItem.id())
+					.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Food item not found."));
+				sourceType = "manual";
+			}
 		}
 
 		FoodRecordEntity savedRecord = saveRecordEntity(
@@ -223,6 +232,18 @@ public class FoodRecordService {
 			foodRecordImageRepository.saveAll(toImageEntities(savedRecord, images));
 		}
 		return toResult(savedRecord, images);
+	}
+
+	@Transactional
+	public int mergeUserFoodRecords(Long userId, Long sourceFoodItemId, Long targetFoodItemId) {
+		if (sourceFoodItemId.equals(targetFoodItemId)) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "sourceFoodItemId and targetFoodItemId must differ.");
+		}
+		FoodItemEntity source = foodItemRepository.findById(sourceFoodItemId)
+			.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Source food item not found."));
+		FoodItemEntity target = foodItemRepository.findById(targetFoodItemId)
+			.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Target food item not found."));
+		return foodRecordRepository.reassignUserRecordsFoodItem(userId, source, target, OffsetDateTime.now());
 	}
 
 	@Transactional
@@ -438,6 +459,7 @@ public class FoodRecordService {
 			entity.getFoodItem().getCategory(),
 			entity.getFoodItem().getSubcategory(),
 			entity.getFoodItem().getBrand(),
+			entity.getFoodItem().getBarcode(),
 			entity.getFoodItem().getCoverImageUrl(),
 			entity.getSourceType(),
 			entity.isPublic(),

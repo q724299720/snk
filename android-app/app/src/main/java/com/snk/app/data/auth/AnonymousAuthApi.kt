@@ -10,10 +10,42 @@ interface AnonymousAuthApi {
     suspend fun initializeAnonymousUser(
         @Body request: AnonymousAuthRequest,
     ): AnonymousAuthResponse
+
+    @POST("/api/auth/recovery-code")
+    suspend fun getOrCreateRecoveryCode(
+        @Body request: RecoveryCodeRequest,
+    ): RecoveryCodeResponse
+
+    @POST("/api/auth/recover")
+    suspend fun recoverByCode(
+        @Body request: RecoverAccountRequest,
+    ): AnonymousAuthResponse
 }
 
 @Serializable
 data class AnonymousAuthRequest(
+    @SerialName("installationId")
+    val installationId: String,
+)
+
+@Serializable
+data class RecoveryCodeRequest(
+    @SerialName("userId")
+    val userId: Long,
+)
+
+@Serializable
+data class RecoveryCodeResponse(
+    @SerialName("userId")
+    val userId: Long,
+    @SerialName("recoveryCode")
+    val recoveryCode: String,
+)
+
+@Serializable
+data class RecoverAccountRequest(
+    @SerialName("recoveryCode")
+    val recoveryCode: String,
     @SerialName("installationId")
     val installationId: String,
 )

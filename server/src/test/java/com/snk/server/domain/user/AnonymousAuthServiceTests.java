@@ -70,4 +70,29 @@ class AnonymousAuthServiceTests {
 		assertThat(result.installationId()).isEqualTo("install-2");
 		assertThat(result.authProvider()).isEqualTo("anonymous");
 	}
+
+	@Test
+	void shouldGenerateRecoveryCodeAndRecoverAccount() {
+		UserEntity existing = new UserEntity();
+		existing.setAuthProvider("anonymous");
+		existing.setStatus("active");
+		existing.setAnonymousInstallationId("old-phone");
+		existing.setCreatedAt(OffsetDateTime.now().minusDays(2));
+		existing.setUpdatedAt(OffsetDateTime.now().minusDays(2));
+		existing.setLastSeenAt(OffsetDateTime.now().minusDays(2));
+
+		when(userRepository.findById(15L)).thenReturn(Optional.of(existing));
+		when(userRepository.findByRecoveryCode(any())).thenReturn(Optional.empty());
+		when(userRepository.save(existing)).thenReturn(existing);
+
+		String code = anonymousAuthService.getOrCreateRecoveryCode(15L);
+		assertThat(code).matches("[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}");
+
+		when(userRepository.findByRecoveryCode(code)).thenReturn(Optional.of(existing));
+		when(userRepository.findByAuthProviderAndAnonymousInstallationId("anonymous", "new-phone"))
+			.thenReturn(Optional.empty());
+
+		AnonymousUserResult recovered = anonymousAuthService.recoverByCode(code.replace("-", "").toLowerCase(), "new-phone");
+		assertThat(recovered.installationId()).isEqualTo("new-phone");
+	}
 }

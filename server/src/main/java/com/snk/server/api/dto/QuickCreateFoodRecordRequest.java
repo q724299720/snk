@@ -22,6 +22,8 @@ public record QuickCreateFoodRecordRequest(
 	String foodCategory,
 	@Size(max = 64, message = "foodSubcategory must be at most 64 characters")
 	String foodSubcategory,
+	@Size(max = 64, message = "foodBarcode must be at most 64 characters")
+	String foodBarcode,
 	String sourceType,
 	boolean isPublic,
 	@Min(value = 1, message = "rating must be between 1 and 5")

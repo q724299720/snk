@@ -37,12 +37,26 @@ public class FoodSearchService {
 	}
 
 	public Optional<FoodSearchItem> lookupByBarcode(String rawBarcode) {
+		return lookupByBarcode(rawBarcode, null);
+	}
+
+	public Optional<FoodSearchItem> lookupByBarcode(String rawBarcode, Long userId) {
 		String barcode = rawBarcode == null ? "" : rawBarcode.trim();
 		if (barcode.isBlank()) {
 			return Optional.empty();
 		}
-		return foodItemRepository.findByAuditStatusAndBarcode("approved", barcode)
-			.map(this::toItem);
+		Optional<FoodItemEntity> approved = foodItemRepository.findByAuditStatusAndBarcode("approved", barcode);
+		if (approved.isPresent()) {
+			return approved.map(this::toItem);
+		}
+		if (userId != null && userId > 0L) {
+			return foodItemRepository.findFirstByItemTypeAndBarcode("packaged_product", barcode)
+				.filter(item -> "pending".equals(item.getAuditStatus())
+					&& item.getCreatedByUser() != null
+					&& userId.equals(item.getCreatedByUser().getId()))
+				.map(this::toItem);
+		}
+		return Optional.empty();
 	}
 
 	public FoodSearchResult recommendRelatedFoods(Long foodItemId, int limit) {

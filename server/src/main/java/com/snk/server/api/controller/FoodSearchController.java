@@ -59,12 +59,18 @@ public class FoodSearchController {
 	}
 
 	@GetMapping("/barcode/{code}")
-	public FoodSearchItemResponse lookupByBarcode(@PathVariable("code") String code) {
+	public FoodSearchItemResponse lookupByBarcode(
+		@PathVariable("code") String code,
+		@RequestParam(value = "userId", required = false) Long userId
+	) {
 		String normalizedCode = code == null ? "" : code.trim();
 		if (normalizedCode.isBlank()) {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "barcode must not be blank");
 		}
-		return foodSearchService.lookupByBarcode(normalizedCode)
+		var result = userId == null
+			? foodSearchService.lookupByBarcode(normalizedCode)
+			: foodSearchService.lookupByBarcode(normalizedCode, userId);
+		return result
 			.map(FoodSearchItemResponse::from)
 			.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "food not found"));
 	}

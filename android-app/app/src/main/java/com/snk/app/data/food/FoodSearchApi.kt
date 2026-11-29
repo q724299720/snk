@@ -18,6 +18,12 @@ interface FoodSearchApi {
         @Query("userId") userId: Long? = null,
     ): FoodSearchResponse
 
+    @GET("/api/foods/barcode/{code}")
+    suspend fun lookupByBarcode(
+        @Path("code") code: String,
+        @Query("userId") userId: Long? = null,
+    ): FoodSearchItemResponse
+
     @GET("/api/foods/{foodItemId}/related")
     suspend fun getRelatedFoods(
         @Path("foodItemId") foodItemId: Long,

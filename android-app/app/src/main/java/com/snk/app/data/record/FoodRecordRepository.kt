@@ -298,6 +298,34 @@ class FoodRecordRepository(
         }
     }
 
+    suspend fun mergeUserFoodRecords(
+        userId: Long,
+        sourceFoodItemId: Long,
+        targetFoodItemId: Long,
+    ): FoodMergeResult {
+        if (userId <= 0L || sourceFoodItemId <= 0L || targetFoodItemId <= 0L || sourceFoodItemId == targetFoodItemId) {
+            return FoodMergeResult.Failure("合并参数无效。")
+        }
+        return try {
+            val res = api.mergeUserFoodRecords(
+                MergeUserFoodRecordsRequest(
+                    userId = userId,
+                    sourceFoodItemId = sourceFoodItemId,
+                    targetFoodItemId = targetFoodItemId,
+                ),
+            )
+            FoodMergeResult.Success(res.migratedRecordCount)
+        } catch (http: HttpException) {
+            if (http.code() == 404) {
+                FoodMergeResult.Failure("服务端暂未升级到合并接口，请先部署最新服务端 JAR。")
+            } else {
+                FoodMergeResult.Failure("合并失败，请稍后重试。")
+            }
+        } catch (_: Exception) {
+            FoodMergeResult.Failure("网络不可用，暂时无法合并。")
+        }
+    }
+
     suspend fun likeRecord(recordId: Long): FoodRecordLikeResult {
         return try {
             val response = api.likeRecord(recordId)
@@ -395,6 +423,7 @@ fun deriveVerdictFromRating(rating: Int): String = when {
 const val VERDICT_REPURCHASE = "repurchase"
 const val VERDICT_NEUTRAL = "neutral"
 const val VERDICT_AVOID = "avoid"
+const val VERDICT_WISHLIST = "wishlist"
 
 private fun Exception.asUpdateMessage(): String = when (this) {
     is IOException -> "无法连接服务端，修改暂时没有保存成功。"
@@ -434,6 +463,7 @@ data class FoodRecordHistoryItem(
     val updatedAt: String = createdAt,
     val commentCount: Int = 0,
     val latestComment: String? = null,
+    val foodBarcode: String? = null,
 ) {
     val displayImageUrl: String?
         get() = images.firstOrNull()?.thumbnailUrl
@@ -456,7 +486,7 @@ fun FoodRecordHistoryItem.toFoodSearchItem(): FoodSearchItem = FoodSearchItem(
     category = foodCategory,
     subcategory = foodSubcategory,
     brand = foodBrand,
-    barcode = null,
+    barcode = foodBarcode,
     coverImageUrl = foodCoverImageUrl,
     averageRating = null,
     auditStatus = "approved",
@@ -544,6 +574,12 @@ sealed interface FoodRecordDeleteResult {
     data class Failure(val message: String) : FoodRecordDeleteResult
 }
 
+sealed interface FoodMergeResult {
+    data class Success(val migratedCount: Int) : FoodMergeResult
+
+    data class Failure(val message: String) : FoodMergeResult
+}
+
 sealed interface FoodRecordLikeResult {
     data class Success(
         val likeCount: Int,
@@ -601,6 +637,7 @@ private fun FoodRecordHistoryResponse.toModel(): FoodRecordHistoryItem = FoodRec
     updatedAt = updatedAt ?: createdAt,
     commentCount = commentCount,
     latestComment = latestComment,
+    foodBarcode = foodBarcode,
 )
 
 private fun FoodRecordCommentResponse.toModel(): FoodRecordComment = FoodRecordComment(

@@ -10,7 +10,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         FoodRecordDraftEntity::class,
         CachedFoodRecordEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class SnkDatabase : RoomDatabase() {
@@ -65,6 +65,21 @@ abstract class SnkDatabase : RoomDatabase() {
                 db.execSQL(
                     "CREATE INDEX IF NOT EXISTS index_cached_food_records_user_id_food_item_id ON cached_food_records (user_id, food_item_id)",
                 )
+            }
+        }
+
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE cached_food_records ADD COLUMN food_barcode TEXT")
+                db.execSQL("ALTER TABLE cached_food_records ADD COLUMN images_serialized TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE cached_food_records ADD COLUMN pinyin_blob TEXT NOT NULL DEFAULT ''")
+
+                db.execSQL("ALTER TABLE food_record_drafts ADD COLUMN verdict TEXT NOT NULL DEFAULT 'neutral'")
+                db.execSQL("ALTER TABLE food_record_drafts ADD COLUMN quick_tags TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE food_record_drafts ADD COLUMN price REAL")
+                db.execSQL("ALTER TABLE food_record_drafts ADD COLUMN location TEXT")
+                db.execSQL("ALTER TABLE food_record_drafts ADD COLUMN local_image_paths TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE food_record_drafts ADD COLUMN is_new_food INTEGER NOT NULL DEFAULT 0")
             }
         }
     }

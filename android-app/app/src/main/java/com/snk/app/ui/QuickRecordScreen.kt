@@ -11,6 +11,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -55,7 +57,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -76,12 +78,12 @@ import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
 import com.snk.app.SnkApplication
 import com.snk.app.data.food.FoodSearchItem
-import com.snk.app.data.record.FoodRecordImageAttachment
 import com.snk.app.data.record.QuickSaveOutcome
-import com.snk.app.data.record.RecordImageUploadResult
 import com.snk.app.data.record.VERDICT_AVOID
 import com.snk.app.data.record.VERDICT_NEUTRAL
 import com.snk.app.data.record.VERDICT_REPURCHASE
+import com.snk.app.data.record.VERDICT_WISHLIST
+import com.snk.app.data.record.findSimilarBoughtSnacks
 import com.snk.app.ui.theme.CardWhite
 import com.snk.app.ui.theme.EspressoText
 import com.snk.app.ui.theme.LightMutedBrown
@@ -90,20 +92,26 @@ import com.snk.app.ui.theme.SoftBeige
 import com.snk.app.ui.theme.StarGold
 import com.snk.app.ui.theme.Terracotta
 import com.snk.app.ui.theme.VerdictAmber
+import com.snk.app.ui.theme.VerdictAmberBg
 import com.snk.app.ui.theme.VerdictGreen
 import com.snk.app.ui.theme.VerdictGreenBg
+import com.snk.app.ui.theme.VerdictPurple
 import com.snk.app.ui.theme.VerdictRed
 import com.snk.app.ui.theme.WarmCream
-import com.snk.app.util.ImageCompressor
 import java.io.File
+import java.util.Locale
 import java.util.UUID
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+
+private const val MAX_QUICK_RECORD_PHOTOS = 3
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun QuickRecordScreen(
     existingFood: FoodSearchItem?,
     initialName: String,
+    initialBarcode: String = "",
     initialPhotoUri: Uri?,
     sessionState: SessionUiState,
     onClose: () -> Unit,
@@ -113,12 +121,23 @@ fun QuickRecordScreen(
     val application = context.applicationContext as SnkApplication
     val coroutineScope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
+    val sessionUserId = sessionState.userIdOrNull()
 
+    // Observe local snack groups for 0ms duplicate detection (Feature #1)
+    val localGroups by remember(sessionUserId) {
+        if (sessionUserId == null) flowOf(emptyList())
+        else application.container.snackBookRepository.observeSnackGroups(sessionUserId)
+    }.collectAsState(initial = emptyList())
+
+    var attachedFood by remember(existingFood?.id) { mutableStateOf(existingFood) }
     var foodName by remember(existingFood?.id, initialName) {
         mutableStateOf(existingFood?.name ?: initialName)
     }
     var foodBrand by remember(existingFood?.id) {
         mutableStateOf(existingFood?.brand.orEmpty())
+    }
+    var foodBarcode by remember(existingFood?.id, initialBarcode) {
+        mutableStateOf(existingFood?.barcode ?: initialBarcode)
     }
     var itemType by remember(existingFood?.id) {
         mutableStateOf(existingFood?.itemType ?: "packaged_product")
@@ -135,66 +154,35 @@ fun QuickRecordScreen(
     var isPublic by remember { mutableStateOf(false) }
     var moreExpanded by remember { mutableStateOf(false) }
 
-    var selectedPhotoUri by remember(initialPhotoUri) { mutableStateOf(initialPhotoUri) }
-    var uploadedImage by remember { mutableStateOf<FoodRecordImageAttachment?>(null) }
-    var isUploadingImage by remember { mutableStateOf(false) }
-    var photoStatusMessage by remember { mutableStateOf<String?>(null) }
+    // Multi-photo local list (up to 3 photos, zero-wait background silent upload!)
+    var selectedPhotoUris by remember(initialPhotoUri) {
+        mutableStateOf(listOfNotNull(initialPhotoUri))
+    }
+    var photoHintMessage by remember { mutableStateOf<String?>(null) }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var previewPhotoIndex by remember { mutableStateOf<Int?>(null) }
 
     var isSaving by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     val commentValidation = validateRecordCommentForUi(comment)
-
-    suspend fun compressAndUpload(uri: Uri) {
-        isUploadingImage = true
-        photoStatusMessage = "图片上传中..."
-        try {
-            val compressed = ImageCompressor.compress(context, uri)
-            when (
-                val res = application.container.foodRecordRepository.uploadRecordImage(
-                    imageBytes = compressed.bytes,
-                    fileName = compressed.fileName,
-                    contentType = compressed.contentType,
-                )
-            ) {
-                is RecordImageUploadResult.Success -> {
-                    uploadedImage = res.image
-                    photoStatusMessage = "图片已就绪"
-                }
-
-                is RecordImageUploadResult.Failure -> {
-                    photoStatusMessage = res.message
-                }
-            }
-        } catch (_: Exception) {
-            photoStatusMessage = "图片读取失败，请重选"
-        } finally {
-            isUploadingImage = false
-        }
-    }
-
-    // Automatically pre-upload OCR photo if passed in!
-    LaunchedEffect(initialPhotoUri) {
-        if (initialPhotoUri != null && uploadedImage == null) {
-            compressAndUpload(initialPhotoUri)
-        }
+    val similarMatches = remember(attachedFood, foodName, localGroups) {
+        if (attachedFood != null) emptyList()
+        else findSimilarBoughtSnacks(localGroups, foodName)
     }
 
     val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
         val uri = pendingCameraUri
-        if (success && uri != null) {
-            selectedPhotoUri = uri
-            uploadedImage = null
-            coroutineScope.launch { compressAndUpload(uri) }
+        if (success && uri != null && selectedPhotoUris.size < MAX_QUICK_RECORD_PHOTOS) {
+            selectedPhotoUris = selectedPhotoUris + uri
+            photoHintMessage = "已本地保存 · 点保存后后台自动上传"
         }
     }
 
     val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) {
-            selectedPhotoUri = uri
-            uploadedImage = null
-            coroutineScope.launch { compressAndUpload(uri) }
+        if (uri != null && selectedPhotoUris.size < MAX_QUICK_RECORD_PHOTOS) {
+            selectedPhotoUris = selectedPhotoUris + uri
+            photoHintMessage = "已本地保存 · 点保存后后台自动上传"
         }
     }
 
@@ -204,7 +192,7 @@ fun QuickRecordScreen(
             pendingCameraUri = uri
             cameraLauncher.launch(uri)
         } else {
-            photoStatusMessage = "需要相机权限才能拍照。"
+            photoHintMessage = "需要相机权限才能拍照。"
         }
     }
 
@@ -232,6 +220,16 @@ fun QuickRecordScreen(
                 color = EspressoText,
                 modifier = Modifier.weight(1f),
             )
+            if (foodBarcode.isNotBlank()) {
+                Surface(shape = RoundedCornerShape(10.dp), color = SoftBeige) {
+                    Text(
+                        text = "条码 ${foodBarcode.takeLast(6)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MutedBrown,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
+            }
         }
 
         Column(
@@ -252,31 +250,48 @@ fun QuickRecordScreen(
                     modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (existingFood != null) {
+                    val lockedFood = attachedFood
+                    if (lockedFood != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Text(
-                                text = existingFood.name,
+                                text = lockedFood.name,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = EspressoText,
                                 modifier = Modifier.weight(1f),
                             )
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = SoftBeige,
-                            ) {
-                                Text(
-                                    text = categoryDisplayLabel(existingFood.category),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MutedBrown,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                )
+                            if (existingFood == null) {
+                                TextButton(onClick = { attachedFood = null }) {
+                                    Text("改建新条目", style = MaterialTheme.typography.labelSmall, color = MutedBrown)
+                                }
+                            } else {
+                                Surface(shape = RoundedCornerShape(10.dp), color = SoftBeige) {
+                                    Text(
+                                        text = categoryDisplayLabel(lockedFood.category),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MutedBrown,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    )
+                                }
                             }
-                        } else {
+                        }
+                        if (!lockedFood.brand.isNullOrBlank()) {
+                            Text(
+                                text = "品牌：${lockedFood.brand}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MutedBrown,
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             OutlinedTextField(
                                 value = foodName,
                                 onValueChange = { foodName = it },
@@ -291,10 +306,7 @@ fun QuickRecordScreen(
                                 ),
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = Color(0xFFFDECE2),
-                            ) {
+                            Surface(shape = RoundedCornerShape(10.dp), color = Color(0xFFFDECE2)) {
                                 Text(
                                     text = "新建零食",
                                     style = MaterialTheme.typography.labelSmall,
@@ -304,8 +316,40 @@ fun QuickRecordScreen(
                                 )
                             }
                         }
-                    }
-                    if (existingFood == null) {
+
+                        // 0ms Duplicate Snack Warning Banner (Feature #1)
+                        if (similarMatches.isNotEmpty()) {
+                            val topMatch = similarMatches.first()
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = VerdictAmberBg,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        attachedFood = topMatch.toFoodSearchItem()
+                                        foodName = topMatch.foodName
+                                        foodBrand = topMatch.foodBrand.orEmpty()
+                                    },
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = "你已记录过「${topMatch.foodName}」（${verdictDisplayLabel(topMatch.latestVerdict)} · ★${String.format(Locale.US, "%.1f", topMatch.averageRating)}）",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = VerdictAmber,
+                                    )
+                                    Text(
+                                        text = "点此直接追加到同一档案，避免重复建卡片 →",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MutedBrown,
+                                    )
+                                }
+                            }
+                        }
+
                         OutlinedTextField(
                             value = foodBrand,
                             onValueChange = { foodBrand = it },
@@ -319,17 +363,11 @@ fun QuickRecordScreen(
                                 unfocusedBorderColor = Color(0xFFE9DED2),
                             ),
                         )
-                    } else if (!existingFood.brand.isNullOrBlank()) {
-                        Text(
-                            text = "品牌：${existingFood.brand}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MutedBrown,
-                        )
                     }
                 }
             }
 
-            // Core Verdict Selector ("下次还买吗？")
+            // Core Verdict Selector (includes Wishlist!)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = "下次还买吗？",
@@ -339,7 +377,7 @@ fun QuickRecordScreen(
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     VerdictChoiceButton(
                         label = "会回购",
@@ -371,72 +409,87 @@ fun QuickRecordScreen(
                             if (rating > 2) rating = 2
                         },
                     )
-                }
-                // Interactive 5-star row
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    (1..5).forEach { value ->
-                        IconButton(
-                            onClick = {
-                                rating = value
-                                verdict = when {
-                                    value >= 4 -> VERDICT_REPURCHASE
-                                    value <= 2 -> VERDICT_AVOID
-                                    else -> VERDICT_NEUTRAL
-                                }
-                            },
-                            modifier = Modifier.size(36.dp),
-                            enabled = !isSaving,
-                        ) {
-                            Icon(
-                                imageVector = if (value <= rating) Icons.Outlined.Star else Icons.Outlined.StarBorder,
-                                contentDescription = "$value 分",
-                                tint = if (value <= rating) StarGold else LightMutedBrown,
-                                modifier = Modifier.size(28.dp),
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "$rating 分",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = EspressoText,
+                    VerdictChoiceButton(
+                        label = "想买",
+                        selected = verdict == VERDICT_WISHLIST,
+                        activeColor = VerdictPurple,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            verdict = VERDICT_WISHLIST
+                            rating = 3
+                        },
                     )
+                }
+
+                // Interactive 5-star row (hidden when Wishlist is selected!)
+                AnimatedVisibility(visible = verdict != VERDICT_WISHLIST) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        (1..5).forEach { value ->
+                            IconButton(
+                                onClick = {
+                                    rating = value
+                                    verdict = when {
+                                        value >= 4 -> VERDICT_REPURCHASE
+                                        value <= 2 -> VERDICT_AVOID
+                                        else -> VERDICT_NEUTRAL
+                                    }
+                                },
+                                modifier = Modifier.size(36.dp),
+                                enabled = !isSaving,
+                            ) {
+                                Icon(
+                                    imageVector = if (value <= rating) Icons.Outlined.Star else Icons.Outlined.StarBorder,
+                                    contentDescription = "$value 分",
+                                    tint = if (value <= rating) StarGold else LightMutedBrown,
+                                    modifier = Modifier.size(28.dp),
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "$rating 分",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = EspressoText,
+                        )
+                    }
                 }
             }
 
             // Quick Review Tags
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "快捷标签（点一下就行）",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = EspressoText,
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    DEFAULT_QUICK_TAGS.forEach { tag ->
-                        val isSelected = selectedTags.contains(tag)
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = if (isSelected) Color(0xFFFDECE2) else SoftBeige,
-                            border = if (isSelected) BorderStroke(1.dp, Terracotta) else null,
-                            modifier = Modifier.clickable(enabled = !isSaving) {
-                                selectedTags = if (isSelected) selectedTags - tag else selectedTags + tag
-                            },
-                        ) {
-                            Text(
-                                text = tag,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                color = if (isSelected) Terracotta else EspressoText,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            )
+            if (verdict != VERDICT_WISHLIST) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "快捷标签（点一下就行）",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = EspressoText,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        DEFAULT_QUICK_TAGS.forEach { tag ->
+                            val isSelected = selectedTags.contains(tag)
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = if (isSelected) Color(0xFFFDECE2) else SoftBeige,
+                                border = if (isSelected) BorderStroke(1.dp, Terracotta) else null,
+                                modifier = Modifier.clickable(enabled = !isSaving) {
+                                    selectedTags = if (isSelected) selectedTags - tag else selectedTags + tag
+                                },
+                            ) {
+                                Text(
+                                    text = tag,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (isSelected) Terracotta else EspressoText,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -447,7 +500,15 @@ fun QuickRecordScreen(
                 value = comment,
                 onValueChange = { comment = it },
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("写一句评价（选填），如：冰镇后超脆、5.9元闭眼冲") },
+                placeholder = {
+                    Text(
+                        if (verdict == VERDICT_WISHLIST) {
+                            "写一句种草备注（如：小红书刷到的，去山姆买）"
+                        } else {
+                            "写一句评价（选填），如：冰镇后超脆、5.9元闭眼冲"
+                        },
+                    )
+                },
                 minLines = 2,
                 maxLines = 4,
                 isError = commentValidation.hasError,
@@ -464,110 +525,114 @@ fun QuickRecordScreen(
                 ),
             )
 
-            // Compact Photo Strip
+            // Multi-Photo Strip (up to 3 photos, zero-wait background silent upload!)
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = CardWhite),
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (selectedPhotoUri != null) {
-                        AsyncImage(
-                            model = selectedPhotoUri,
-                            contentDescription = "已选配图",
-                            modifier = Modifier
-                                .size(54.dp)
-                                .clip(RoundedCornerShape(12.dp)),
-                            contentScale = ContentScale.Crop,
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .size(54.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(SoftBeige),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.CameraAlt,
-                                contentDescription = null,
-                                tint = MutedBrown,
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "包装 / 配料表实拍 (${selectedPhotoUris.size}/$MAX_QUICK_RECORD_PHOTOS)",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = EspressoText,
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = photoHintMessage ?: "支持拍包装正面+配料表，点保存秒存并后台上传",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (selectedPhotoUris.isNotEmpty()) VerdictGreen else MutedBrown,
                             )
                         }
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (selectedPhotoUri != null) "实拍配图" else "包装实拍（选填）",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = EspressoText,
-                            maxLines = 1,
-                        )
-                        photoStatusMessage?.let { status ->
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (uploadedImage != null) VerdictGreenBg else SoftBeige,
-                                modifier = Modifier.padding(top = 3.dp),
-                            ) {
-                                Text(
-                                    text = status,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (uploadedImage != null) VerdictGreen else MutedBrown,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                )
+                        if (selectedPhotoUris.size < MAX_QUICK_RECORD_PHOTOS) {
+                            Row {
+                                IconButton(
+                                    enabled = !isSaving,
+                                    onClick = {
+                                        val granted = ContextCompat.checkSelfPermission(
+                                            context,
+                                            Manifest.permission.CAMERA,
+                                        ) == PackageManager.PERMISSION_GRANTED
+                                        if (granted) {
+                                            val uri = createTempQuickCameraUri(context)
+                                            pendingCameraUri = uri
+                                            cameraLauncher.launch(uri)
+                                        } else {
+                                            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                        }
+                                    },
+                                ) {
+                                    Icon(Icons.Outlined.CameraAlt, contentDescription = "拍照", tint = EspressoText)
+                                }
+                                IconButton(
+                                    enabled = !isSaving,
+                                    onClick = {
+                                        galleryLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                        )
+                                    },
+                                ) {
+                                    Icon(Icons.Outlined.PhotoLibrary, contentDescription = "相册", tint = EspressoText)
+                                }
                             }
                         }
                     }
-                    IconButton(
-                        enabled = !isSaving && !isUploadingImage,
-                        onClick = {
-                            val granted = ContextCompat.checkSelfPermission(
-                                context,
-                                Manifest.permission.CAMERA,
-                            ) == PackageManager.PERMISSION_GRANTED
-                            if (granted) {
-                                val uri = createTempQuickCameraUri(context)
-                                pendingCameraUri = uri
-                                cameraLauncher.launch(uri)
-                            } else {
-                                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                            }
-                        },
-                    ) {
-                        Icon(Icons.Outlined.CameraAlt, contentDescription = "拍照", tint = EspressoText)
-                    }
-                    IconButton(
-                        enabled = !isSaving && !isUploadingImage,
-                        onClick = {
-                            galleryLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                            )
-                        },
-                    ) {
-                        Icon(Icons.Outlined.PhotoLibrary, contentDescription = "相册", tint = EspressoText)
-                    }
-                    if (selectedPhotoUri != null) {
-                        IconButton(
-                            enabled = !isSaving && !isUploadingImage,
-                            onClick = {
-                                selectedPhotoUri = null
-                                uploadedImage = null
-                                photoStatusMessage = null
-                            },
+
+                    if (selectedPhotoUris.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Icon(Icons.Outlined.Close, contentDescription = "移除图片", tint = MutedBrown)
+                            selectedPhotoUris.forEachIndexed { idx, uri ->
+                                Box(modifier = Modifier.size(68.dp)) {
+                                    AsyncImage(
+                                        model = uri,
+                                        contentDescription = "配图 ${idx + 1}",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable { previewPhotoIndex = idx },
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(2.dp)
+                                            .size(20.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.Black.copy(alpha = 0.65f))
+                                            .clickable {
+                                                selectedPhotoUris = selectedPhotoUris.toMutableList().also { it.removeAt(idx) }
+                                            },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Close,
+                                            contentDescription = "删除图片",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(12.dp),
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
 
-            // Collapsible "More Info" Accordion (Category / Price / Channel / Public)
+            // Collapsible "More Info" Accordion (Category / Price / Channel / Public / Barcode)
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
@@ -598,7 +663,7 @@ fun QuickRecordScreen(
                             modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            if (existingFood == null) {
+                            if (attachedFood == null) {
                                 Text("分类", style = MaterialTheme.typography.labelLarge, color = EspressoText)
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -661,17 +726,13 @@ fun QuickRecordScreen(
             }
 
             errorMessage?.let { msg ->
-                Text(
-                    text = msg,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = VerdictRed,
-                )
+                Text(text = msg, style = MaterialTheme.typography.bodySmall, color = VerdictRed)
             }
 
             Spacer(modifier = Modifier.height(8.dp))
         }
 
-        // Bottom Sticky Save CTA
+        // Bottom Sticky Save CTA (ZERO-WAIT: NEVER blocked by image upload!)
         Surface(
             color = WarmCream,
             shadowElevation = 4.dp,
@@ -679,7 +740,7 @@ fun QuickRecordScreen(
         ) {
             Button(
                 onClick = {
-                    val userId = sessionState.userIdOrNull()
+                    val userId = sessionUserId
                     if (userId == null) {
                         errorMessage = "游客身份尚未初始化，请稍候重试。"
                         return@Button
@@ -693,39 +754,32 @@ fun QuickRecordScreen(
                         isSaving = true
                         errorMessage = null
                         when (
-                            val outcome = application.container.snackBookRepository.quickSaveRecord(
+                            val outcome = application.container.snackBookRepository.queueZeroWaitSave(
                                 userId = userId,
-                                existingFood = existingFood,
+                                existingFood = attachedFood,
                                 foodName = foodName,
                                 foodBrand = foodBrand,
                                 foodItemType = itemType,
                                 foodCategory = category,
-                                rating = rating,
+                                foodBarcode = foodBarcode,
+                                rating = if (verdict == VERDICT_WISHLIST) 3 else rating,
                                 verdict = verdict,
-                                quickTags = selectedTags.toList(),
+                                quickTags = if (verdict == VERDICT_WISHLIST) emptyList() else selectedTags.toList(),
                                 comment = comment,
                                 price = parsedPrice,
                                 location = location,
                                 isPublic = isPublic,
-                                images = uploadedImage?.let { listOf(it) }.orEmpty(),
+                                localPhotoUris = selectedPhotoUris,
                             )
                         ) {
-                            is QuickSaveOutcome.Synced -> {
-                                onSaved(outcome.item.foodItemId)
-                            }
-
-                            is QuickSaveOutcome.SavedToDraft -> {
-                                onSaved(null)
-                            }
-
-                            is QuickSaveOutcome.Failure -> {
-                                errorMessage = outcome.message
-                            }
+                            is QuickSaveOutcome.Synced -> onSaved(outcome.item.foodItemId)
+                            is QuickSaveOutcome.SavedToDraft -> onSaved(null)
+                            is QuickSaveOutcome.Failure -> errorMessage = outcome.message
                         }
                         isSaving = false
                     }
                 },
-                enabled = !isSaving && !isUploadingImage && !commentValidation.hasError && foodName.isNotBlank(),
+                enabled = !isSaving && !commentValidation.hasError && foodName.isNotBlank(),
                 shape = RoundedCornerShape(18.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Terracotta),
                 contentPadding = PaddingValues(vertical = 14.dp),
@@ -734,16 +788,20 @@ fun QuickRecordScreen(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
                 Text(
-                    text = when {
-                        isSaving -> "保存中..."
-                        isUploadingImage -> "图片上传中..."
-                        else -> "保存记录"
-                    },
+                    text = if (isSaving) "保存中..." else if (verdict == VERDICT_WISHLIST) "加入想买清单" else "保存记录",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                 )
             }
         }
+    }
+
+    previewPhotoIndex?.let { idx ->
+        FullScreenImageViewerDialog(
+            imageUrls = selectedPhotoUris.map(Uri::toString),
+            initialIndex = idx,
+            onDismiss = { previewPhotoIndex = null },
+        )
     }
 }
 
@@ -756,12 +814,12 @@ private fun VerdictChoiceButton(
     onClick: () -> Unit,
 ) {
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(18.dp),
         color = if (selected) activeColor else SoftBeige,
         modifier = modifier.clickable(onClick = onClick),
     ) {
         Row(
-            modifier = Modifier.padding(vertical = 12.dp),
+            modifier = Modifier.padding(vertical = 11.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -770,15 +828,16 @@ private fun VerdictChoiceButton(
                     imageVector = Icons.Outlined.Check,
                     contentDescription = null,
                     tint = Color.White,
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(14.dp),
                 )
-                Spacer(modifier = Modifier.width(4.dp))
+                Spacer(modifier = Modifier.width(3.dp))
             }
             Text(
                 text = label,
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
                 color = if (selected) Color.White else EspressoText,
+                maxLines = 1,
             )
         }
     }

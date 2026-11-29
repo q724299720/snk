@@ -29,6 +29,24 @@ class FoodSearchRepository(
         }
     }
 
+    suspend fun lookupByBarcode(barcode: String, userId: Long? = null): BarcodeLookupResult {
+        val normalized = barcode.trim()
+        if (normalized.isBlank()) {
+            return BarcodeLookupResult.NotFound
+        }
+        return try {
+            BarcodeLookupResult.Found(api.lookupByBarcode(normalized, userId).toModel())
+        } catch (exception: HttpException) {
+            if (exception.code() == 404) {
+                BarcodeLookupResult.NotFound
+            } else {
+                BarcodeLookupResult.Failure("条码查询暂时不可用。")
+            }
+        } catch (_: Exception) {
+            BarcodeLookupResult.Failure("网络异常，无法在线查条码。")
+        }
+    }
+
     suspend fun createManualFoodItem(
         userId: Long,
         name: String,
@@ -256,6 +274,12 @@ sealed interface FoodSearchResult {
     ) : FoodSearchResult
 
     data class Failure(val message: String) : FoodSearchResult
+}
+
+sealed interface BarcodeLookupResult {
+    data class Found(val item: FoodSearchItem) : BarcodeLookupResult
+    data object NotFound : BarcodeLookupResult
+    data class Failure(val message: String) : BarcodeLookupResult
 }
 
 private fun Exception.asUserFacingMessage(): String = when (this) {

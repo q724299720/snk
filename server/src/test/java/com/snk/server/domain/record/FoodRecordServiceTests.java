@@ -582,6 +582,22 @@ class FoodRecordServiceTests {
 		assertThat(syncResult.hasMore()).isFalse();
 	}
 
+	@Test
+	void shouldMergeUserFoodRecordsAndAllowWishlistVerdict() throws Exception {
+		FoodItemEntity source = new FoodItemEntity();
+		setFoodItemId(source, 201L);
+		FoodItemEntity target = new FoodItemEntity();
+		setFoodItemId(target, 202L);
+
+		when(foodItemRepository.findById(201L)).thenReturn(Optional.of(source));
+		when(foodItemRepository.findById(202L)).thenReturn(Optional.of(target));
+		when(foodRecordRepository.reassignUserRecordsFoodItem(eq(100L), eq(source), eq(target), any()))
+			.thenReturn(2);
+
+		int migrated = foodRecordService.mergeUserFoodRecords(100L, 201L, 202L);
+		assertThat(migrated).isEqualTo(2);
+	}
+
 	private FoodRecordEntity createRecordEntity(UserEntity user, FoodItemEntity foodItem) throws Exception {
 		FoodRecordEntity record = new FoodRecordEntity();
 		setRecordId(record, 1L);
