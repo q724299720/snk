@@ -963,13 +963,14 @@ private fun HomeSnackGroupCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                val hasUserNote = !group.latestComment.isNullOrBlank() || group.topTags.isNotEmpty()
                 val reviewLine = group.latestComment
                     ?: group.topTags.takeIf { it.isNotEmpty() }?.joinToString(" · ")
-                    ?: "${categoryDisplayLabel(group.foodCategory)}${group.foodBrand?.let { " · $it" }.orEmpty()}"
+                    ?: "点击补充评价备注"
                 Text(
                     text = reviewLine,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = EspressoText,
+                    color = if (hasUserNote) EspressoText else LightMutedBrown,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

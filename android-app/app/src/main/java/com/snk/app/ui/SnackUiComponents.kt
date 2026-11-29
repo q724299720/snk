@@ -58,8 +58,13 @@ val SNACK_CATEGORY_OPTIONS = listOf(
     CategoryLabelOption("fruit", "水果"),
 )
 
-fun categoryDisplayLabel(raw: String): String =
-    SNACK_CATEGORY_OPTIONS.firstOrNull { it.value == raw }?.label ?: raw
+fun categoryDisplayLabel(raw: String): String {
+    val normalized = raw.trim().lowercase()
+    if (normalized.isBlank() || normalized == "none" || normalized == "unknown") {
+        return "零食"
+    }
+    return SNACK_CATEGORY_OPTIONS.firstOrNull { it.value == normalized }?.label ?: raw
+}
 
 fun verdictDisplayLabel(verdict: String): String = when (verdict) {
     VERDICT_REPURCHASE -> "会回购"
@@ -108,29 +113,25 @@ fun SnackThumbnail(
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(cornerRadius)
-    if (!imageUrl.isNullOrBlank()) {
-        AsyncImage(
-            model = imageUrl,
-            contentDescription = contentDescription,
-            modifier = modifier
-                .size(size)
-                .clip(shape)
-                .background(SoftBeige),
-            contentScale = ContentScale.Crop,
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(shape)
+            .background(SoftBeige),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = contentDescription.take(2).ifBlank { "零食" },
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = MutedBrown,
         )
-    } else {
-        Box(
-            modifier = modifier
-                .size(size)
-                .clip(shape)
-                .background(SoftBeige),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = contentDescription.take(2).ifBlank { "零食" },
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                color = MutedBrown,
+        if (!imageUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = imageUrl,
+                contentDescription = contentDescription,
+                modifier = Modifier.size(size),
+                contentScale = ContentScale.Crop,
             )
         }
     }
