@@ -9,6 +9,12 @@ import com.snk.server.domain.user.AnonymousAuthService;
 import com.snk.server.domain.user.AnonymousUserResult;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -30,8 +36,11 @@ public class AnonymousAuthController {
 	}
 
 	@PostMapping("/recovery-code")
-	public RecoveryCodeResponse getOrCreateRecoveryCode(@Valid @RequestBody RecoveryCodeRequest request) {
-		String code = anonymousAuthService.getOrCreateRecoveryCode(request.userId());
+	public RecoveryCodeResponse getOrCreateRecoveryCode(
+		@Valid @RequestBody RecoveryCodeRequest request,
+		@RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization
+	) {
+		String code = anonymousAuthService.getOrCreateRecoveryCode(request.userId(), authorization);
 		return new RecoveryCodeResponse(request.userId(), code);
 	}
 
@@ -39,6 +48,11 @@ public class AnonymousAuthController {
 	public AnonymousAuthResponse recoverByCode(@Valid @RequestBody RecoverAccountRequest request) {
 		AnonymousUserResult result = anonymousAuthService.recoverByCode(request.recoveryCode(), request.installationId());
 		return toAuthResponse(result);
+	}
+
+	@ExceptionHandler(DataIntegrityViolationException.class)
+	public ProblemDetail concurrentAccountChange() {
+		return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, "Account state changed. Retry the request.");
 	}
 
 	private AnonymousAuthResponse toAuthResponse(AnonymousUserResult result) {

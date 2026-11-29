@@ -4,6 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import com.snk.server.infrastructure.persistence.user.UserRepository;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.http.HttpStatus;
 
 import com.snk.server.infrastructure.persistence.food.FoodItemEntity;
 import com.snk.server.infrastructure.persistence.food.FoodItemRepository;
@@ -25,8 +30,18 @@ class FoodSearchServiceTests {
 	@Mock
 	private FoodItemRepository foodItemRepository;
 
+	@Mock
+	private UserRepository userRepository;
+
 	@InjectMocks
 	private FoodSearchService foodSearchService;
+
+	@Test
+	void mismatchedCredentialCannotLookUpPrivateBarcodes() {
+		assertThatThrownBy(() -> foodSearchService.lookupByBarcode("6900123456789", 11L, "Bearer other"))
+			.isInstanceOfSatisfying(ResponseStatusException.class, error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED));
+		verifyNoInteractions(foodItemRepository);
+	}
 
 	@Test
 	void shouldReturnStrongQualityForPrefixMatch() {

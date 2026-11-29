@@ -32,6 +32,7 @@ class AppContainer(context: Context) {
     private val okHttpClient = OkHttpClient.Builder()
         .addInterceptor(
             HttpLoggingInterceptor().apply {
+                redactHeader("Authorization")
                 level = HttpLoggingInterceptor.Level.BASIC
             },
         )
@@ -60,16 +61,19 @@ class AppContainer(context: Context) {
     val anonymousSessionRepository = AnonymousSessionRepository(
         api = anonymousAuthApi,
         installationIdStore = installationIdStore,
+        hasPendingDrafts = database.foodRecordDraftDao()::hasPendingDrafts,
     )
 
     val foodSearchRepository = FoodSearchRepository(
         api = foodSearchApi,
+        installationId = installationIdStore::getOrCreateInstallationId,
     )
 
     val recentSearchStore = RecentSearchStore(context)
 
     val foodRecordRepository = FoodRecordRepository(
         api = foodRecordApi,
+        installationId = installationIdStore::getOrCreateInstallationId,
     )
 
     val draftRecordRepository = DraftRecordRepository(

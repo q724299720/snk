@@ -1,5 +1,6 @@
 package com.snk.server.domain.record;
 
+import com.snk.server.domain.user.AnonymousDevice;
 import com.snk.server.domain.food.CreateManualFoodItemCommand;
 import com.snk.server.domain.food.FoodSearchItem;
 import com.snk.server.domain.food.ManualFoodItemService;
@@ -235,13 +236,13 @@ public class FoodRecordService {
 	}
 
 	@Transactional
-	public int mergeUserFoodRecords(Long userId, Long sourceFoodItemId, Long targetFoodItemId) {
+	public int mergeUserFoodRecords(Long userId, String authorization, Long sourceFoodItemId, Long targetFoodItemId) {
+		AnonymousDevice.requireOwner(userRepository, userId, authorization);
 		if (sourceFoodItemId.equals(targetFoodItemId)) {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "sourceFoodItemId and targetFoodItemId must differ.");
 		}
-		FoodItemEntity source = foodItemRepository.findById(sourceFoodItemId)
-			.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Source food item not found."));
-		FoodItemEntity target = foodItemRepository.findById(targetFoodItemId)
+		FoodItemEntity source = foodItemRepository.getReferenceById(sourceFoodItemId);
+		FoodItemEntity target = foodItemRepository.findVisibleMergeTarget(targetFoodItemId, userId)
 			.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Target food item not found."));
 		return foodRecordRepository.reassignUserRecordsFoodItem(userId, source, target, OffsetDateTime.now());
 	}

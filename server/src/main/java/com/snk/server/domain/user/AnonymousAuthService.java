@@ -2,6 +2,7 @@ package com.snk.server.domain.user;
 
 import com.snk.server.infrastructure.persistence.user.UserEntity;
 import com.snk.server.infrastructure.persistence.user.UserRepository;
+import com.snk.server.infrastructure.persistence.user.RecoveryAccountData;
 import java.security.SecureRandom;
 import java.time.OffsetDateTime;
 import java.util.Locale;
@@ -18,7 +19,10 @@ public class AnonymousAuthService {
 
 	private final UserRepository userRepository;
 
-	public AnonymousAuthService(UserRepository userRepository) {
+	private final RecoveryAccountData recoveryAccountData;
+
+	public AnonymousAuthService(UserRepository userRepository, RecoveryAccountData recoveryAccountData) {
+		this.recoveryAccountData = recoveryAccountData;
 		this.userRepository = userRepository;
 	}
 
@@ -42,9 +46,8 @@ public class AnonymousAuthService {
 	}
 
 	@Transactional
-	public String getOrCreateRecoveryCode(Long userId) {
-		UserEntity user = userRepository.findById(userId)
-			.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found."));
+	public String getOrCreateRecoveryCode(Long userId, String authorization) {
+		UserEntity user = AnonymousDevice.requireOwner(userRepository, userId, authorization);
 		if (user.getRecoveryCode() != null && !user.getRecoveryCode().isBlank()) {
 			return user.getRecoveryCode();
 		}
@@ -63,20 +66,25 @@ public class AnonymousAuthService {
 	public AnonymousUserResult recoverByCode(String rawRecoveryCode, String rawInstallationId) {
 		String normalizedCode = normalizeRecoveryCode(rawRecoveryCode);
 		String installationId = rawInstallationId == null ? "" : rawInstallationId.trim();
-		if (normalizedCode == null || installationId.isBlank()) {
+		if (normalizedCode == null || installationId.isBlank() || installationId.startsWith("detached-")) {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Valid recoveryCode and installationId are required.");
 		}
-		UserEntity targetUser = userRepository.findByRecoveryCode(normalizedCode)
-			.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Recovery code not found."));
-
-		// Detach any other anonymous account currently linked to this device's installationId
-		userRepository
-			.findByAuthProviderAndAnonymousInstallationId(AuthProvider.ANONYMOUS.getValue(), installationId)
-			.filter(existing -> !existing.getId().equals(targetUser.getId()))
-			.ifPresent(existing -> {
-				existing.setAnonymousInstallationId("detached-" + existing.getId() + "-" + System.currentTimeMillis());
+		var accounts = userRepository.lockRecoveryAccounts(normalizedCode, installationId);
+		UserEntity targetUser = accounts.stream()
+			.filter(user -> normalizedCode.equals(user.getRecoveryCode()) && UserStatus.ACTIVE.getValue().equals(user.getStatus()))
+			.findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Recovery code not found."));
+		if (installationId.equals(targetUser.getAnonymousInstallationId())) {
+			return toResult(targetUser, false);
+		}
+		for (UserEntity existing : accounts) {
+			if (installationId.equals(existing.getAnonymousInstallationId())) {
+				if (!UserStatus.ACTIVE.getValue().equals(existing.getStatus()) || recoveryAccountData.hasData(existing.getId())) {
+					throw new ResponseStatusException(HttpStatus.CONFLICT, "This device already has account data.");
+				}
+				existing.setAnonymousInstallationId(null);
 				userRepository.saveAndFlush(existing);
-			});
+			}
+		}
 
 		targetUser.setAnonymousInstallationId(installationId);
 		targetUser.setLastSeenAt(OffsetDateTime.now());

@@ -11,6 +11,7 @@ import com.snk.server.infrastructure.persistence.record.FoodRecordImageRepositor
 import com.snk.server.infrastructure.persistence.record.FoodRecordRepository;
 import com.snk.server.infrastructure.persistence.recognition.RecognitionTaskRepository;
 import com.snk.server.infrastructure.persistence.user.UserRepository;
+import com.snk.server.infrastructure.persistence.user.RecoveryAccountData;
 import com.snk.server.domain.food.FoodSearchService;
 import com.snk.server.domain.recognition.ImageRecognitionTaskProvider;
 import org.junit.jupiter.api.Test;
@@ -23,6 +24,9 @@ import org.springframework.core.env.Environment;
 	"spring.autoconfigure.exclude=org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration,org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration,org.springframework.boot.autoconfigure.flyway.FlywayAutoConfiguration"
 })
 class ServerApplicationTests {
+
+	@MockBean
+	private RecoveryAccountData recoveryAccountData;
 
 	@Autowired
 	private Environment environment;

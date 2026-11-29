@@ -39,12 +39,41 @@ class FoodSearchRepositoryTest {
                 )
                 .build()
                 .create(FoodSearchApi::class.java),
+            installationId = { "test-installation" },
         )
     }
 
     @After
     fun tearDown() {
         server.shutdown()
+    }
+
+    @Test
+    fun `barcode lookup authenticates owner-scoped requests only`() = runTest {
+        repeat(2) { server.enqueue(MockResponse().setResponseCode(404)) }
+
+        repository.lookupByBarcode("6900000000011")
+        val publicRequest = server.takeRequest()
+        assertEquals("/api/foods/barcode/6900000000011", publicRequest.path)
+        assertEquals(null, publicRequest.getHeader("Authorization"))
+
+        repository.lookupByBarcode("6900000000011", userId = 42)
+        val ownerRequest = server.takeRequest()
+        assertEquals("/api/foods/barcode/6900000000011?userId=42", ownerRequest.path)
+        assertEquals("Bearer test-installation", ownerRequest.getHeader("Authorization"))
+    }
+
+    @Test
+    fun `barcode redirect to another origin drops installation credentials`() = runTest {
+        MockWebServer().use { redirected ->
+            redirected.enqueue(MockResponse().setResponseCode(404))
+            server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", redirected.url("/lookup")))
+
+            repository.lookupByBarcode("6900000000011", userId = 42)
+
+            assertEquals("Bearer test-installation", server.takeRequest().getHeader("Authorization"))
+            assertEquals(null, redirected.takeRequest().getHeader("Authorization"))
+        }
     }
 
     @Test

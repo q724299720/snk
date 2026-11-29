@@ -406,13 +406,15 @@ Public record feed contract:
 
 ## Repurchase Pro Features Addendum (V12, 2026-11-29)
 
-- `POST /api/records/merge-food`: user-level duplicate snack merge. Body `{ userId, sourceFoodItemId, targetFoodItemId }` migrates all of `userId`'s non-deleted records from `sourceFoodItemId` to `targetFoodItemId` (rejecting identical IDs or non-positive IDs with `400`, missing food items with `404`), returning `{ sourceFoodItemId, targetFoodItemId, targetFoodName, migratedCount }`.
-- `POST /api/auth/recovery-code`: body `{ userId }` generates (or returns existing) unique `SNK-XXXX-XXXX` recovery code for that anonymous user.
-- `POST /api/auth/recover`: body `{ recoveryCode, deviceInstallId? }` recovers the matching account and binds the current `deviceInstallId` if provided, returning `{ userId, deviceInstallId, recoveryCode, created }` (or `404` if invalid).
-- `GET /api/foods/barcode/{barcode}?userId=`: optional `userId` query param allows matching the creator's own `pending` packaged products in addition to globally `approved` items.
+- Send `Authorization: Bearer <installationId>` on `POST /api/records/merge-food` and `POST /api/auth/recovery-code`. Use the private installation identifier already bound to the `userId` in the request. A missing or mismatched credential returns `401`.
+- `POST /api/records/merge-food` takes `{ userId, sourceFoodItemId, targetFoodItemId }` and moves the user's non-deleted records to the target food, retaining their record IDs and images. It returns `{ migratedRecordCount, targetFoodItemId }`. Equal or non-positive food IDs return `400`. The target must be approved or pending and owned by the caller, otherwise the request returns `404`. A source with no matching records returns a count of zero.
+- `POST /api/auth/recovery-code` takes `{ userId }` and returns `{ userId, recoveryCode }`. Repeated requests for the same account return its existing `XXXX-XXXX` code.
+- `POST /api/auth/recover` takes `{ recoveryCode, installationId }` and uses the code to bind the recovered account to the destination installation. It returns the same fields as `POST /api/auth/anonymous`. A malformed code returns `400`, an unknown code returns `404`, and a device already bound to another account with data returns `409`, preserving both accounts and their data.
+- `GET /api/foods/barcode/{barcode}` returns approved products to anonymous callers, including callers supplying only `userId`. To include the caller's own pending products, supply both `?userId=` and `Authorization: Bearer <installationId>` for that user. Mismatched credentials return `401`. A barcode with no visible match returns `404`.
 - `verdict` now accepts 4 values: `repurchase`, `neutral`, `avoid`, and `wishlist` (想买/种草清单).
 - `POST /api/records/quick` accepts optional `foodBarcode`, reuses an existing matching barcode food item when present, and all record history/sync responses include `foodBarcode`.
 
 | Date | Author | Scope | Reason |
 | --- | --- | --- | --- |
 | 2026-11-29 | Antigravity | Add V12 endpoints (`/api/records/merge-food`, `/api/auth/recovery-code`, `/api/auth/recover`), creator-visible barcode lookup, `wishlist` verdict, and `foodBarcode` sync field | Support duplicate snack merging, cross-device anonymous recovery, local+cloud barcode lookup, and wishlist tracking |
+| 2026-11-29 | Codex | Document device ownership for recovery codes, user-level merges and pending barcode lookup, and the `409` recovery conflict | Preserve anonymous account access, records and images during device transfers |

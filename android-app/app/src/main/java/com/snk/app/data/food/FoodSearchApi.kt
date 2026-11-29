@@ -5,6 +5,7 @@ import kotlinx.serialization.Serializable
 import okhttp3.MultipartBody
 import retrofit2.http.Body
 import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.Multipart
 import retrofit2.http.POST
 import retrofit2.http.Part
@@ -21,7 +22,8 @@ interface FoodSearchApi {
     @GET("/api/foods/barcode/{code}")
     suspend fun lookupByBarcode(
         @Path("code") code: String,
-        @Query("userId") userId: Long? = null,
+        @Query("userId") userId: Long?,
+        @Header("Authorization") authorization: String?,
     ): FoodSearchItemResponse
 
     @GET("/api/foods/{foodItemId}/related")

@@ -9,6 +9,13 @@ import org.springframework.data.repository.query.Param;
 
 public interface FoodItemRepository extends JpaRepository<FoodItemEntity, Long> {
 
+	@Query(value = """
+		SELECT * FROM food_items WHERE id = :foodItemId
+			AND (audit_status = 'approved' OR (audit_status = 'pending' AND created_by_user_id = :userId))
+		FOR SHARE
+		""", nativeQuery = true)
+	Optional<FoodItemEntity> findVisibleMergeTarget(Long foodItemId, Long userId);
+
 	@Query(
 		value = """
 			SELECT

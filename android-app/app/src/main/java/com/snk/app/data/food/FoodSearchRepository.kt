@@ -8,6 +8,7 @@ import retrofit2.HttpException
 
 class FoodSearchRepository(
     private val api: FoodSearchApi,
+    private val installationId: suspend () -> String,
 ) {
     suspend fun search(query: String, userId: Long? = null): FoodSearchResult {
         val normalizedQuery = query.trim()
@@ -35,7 +36,8 @@ class FoodSearchRepository(
             return BarcodeLookupResult.NotFound
         }
         return try {
-            BarcodeLookupResult.Found(api.lookupByBarcode(normalized, userId).toModel())
+            val authorization = if (userId == null) null else "Bearer ${installationId()}"
+            BarcodeLookupResult.Found(api.lookupByBarcode(normalized, userId, authorization).toModel())
         } catch (exception: HttpException) {
             if (exception.code() == 404) {
                 BarcodeLookupResult.NotFound

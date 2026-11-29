@@ -39,12 +39,25 @@ class FoodRecordRepositoryTest {
                 )
                 .build()
                 .create(FoodRecordApi::class.java),
+            installationId = { "test-installation" },
         )
     }
 
     @After
     fun tearDown() {
         server.shutdown()
+    }
+
+    @Test
+    fun `merge authenticates the installation and reports rejected ownership`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(403))
+
+        val result = repository.mergeUserFoodRecords(42L, 7L, 9L)
+
+        val request = server.takeRequest()
+        assertEquals("/api/records/merge-food", request.path)
+        assertEquals("Bearer test-installation", request.getHeader("Authorization"))
+        assertTrue((result as FoodMergeResult.Failure).message.contains("验证"))
     }
 
     @Test

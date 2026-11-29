@@ -10,6 +10,7 @@ import retrofit2.HttpException
 
 class FoodRecordRepository(
     private val api: FoodRecordApi,
+    private val installationId: suspend () -> String,
 ) : RemoteFoodRecordWriter {
     suspend fun listRecentRecords(
         userId: Long,
@@ -308,7 +309,8 @@ class FoodRecordRepository(
         }
         return try {
             val res = api.mergeUserFoodRecords(
-                MergeUserFoodRecordsRequest(
+                authorization = "Bearer ${installationId()}",
+                request = MergeUserFoodRecordsRequest(
                     userId = userId,
                     sourceFoodItemId = sourceFoodItemId,
                     targetFoodItemId = targetFoodItemId,
@@ -316,10 +318,10 @@ class FoodRecordRepository(
             )
             FoodMergeResult.Success(res.migratedRecordCount)
         } catch (http: HttpException) {
-            if (http.code() == 404) {
-                FoodMergeResult.Failure("服务端暂未升级到合并接口，请先部署最新服务端 JAR。")
-            } else {
-                FoodMergeResult.Failure("合并失败，请稍后重试。")
+            when (http.code()) {
+                401, 403 -> FoodMergeResult.Failure("当前手机无法验证此账号，请在原手机上合并记录。")
+                404 -> FoodMergeResult.Failure("未找到合并接口或对应的零食。")
+                else -> FoodMergeResult.Failure("合并失败，请稍后重试。")
             }
         } catch (_: Exception) {
             FoodMergeResult.Failure("网络不可用，暂时无法合并。")

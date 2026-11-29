@@ -2,7 +2,9 @@ package com.snk.server;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.snk.server.infrastructure.persistence.user.RecoveryAccountData;
 import java.util.List;
+import org.springframework.transaction.annotation.Transactional;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -33,6 +35,20 @@ class FlywayMigrationIntegrationTests {
 
 	@Autowired
 	private JdbcTemplate jdbcTemplate;
+
+	@Autowired
+	private RecoveryAccountData recoveryAccountData;
+
+	@Test
+	@Transactional
+	void recoveryDetectsLegacyOwnershipBeforeDetachingAnAccount() {
+		Long user = jdbcTemplate.queryForObject(
+			"INSERT INTO users (anonymous_installation_id) VALUES ('recovery-check') RETURNING id", Long.class);
+		assertThat(recoveryAccountData.hasData(user)).isFalse();
+		jdbcTemplate.execute("CREATE TABLE recovery_old_uploads (owner_id BIGINT REFERENCES users(id))");
+		jdbcTemplate.update("INSERT INTO recovery_old_uploads VALUES (?)", user);
+		assertThat(recoveryAccountData.hasData(user)).isTrue();
+	}
 
 	@Test
 	void flywayShouldCreateCoreTablesAndExtensions() {

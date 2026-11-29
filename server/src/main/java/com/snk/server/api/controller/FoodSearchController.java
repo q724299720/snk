@@ -10,7 +10,9 @@ import com.snk.server.domain.food.ManualFoodItemService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
 import java.util.List;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -61,15 +63,16 @@ public class FoodSearchController {
 	@GetMapping("/barcode/{code}")
 	public FoodSearchItemResponse lookupByBarcode(
 		@PathVariable("code") String code,
-		@RequestParam(value = "userId", required = false) Long userId
+		@RequestParam(value = "userId", required = false) Long userId,
+		@RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization
 	) {
 		String normalizedCode = code == null ? "" : code.trim();
 		if (normalizedCode.isBlank()) {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "barcode must not be blank");
 		}
-		var result = userId == null
+		var result = authorization == null
 			? foodSearchService.lookupByBarcode(normalizedCode)
-			: foodSearchService.lookupByBarcode(normalizedCode, userId);
+			: foodSearchService.lookupByBarcode(normalizedCode, userId, authorization);
 		return result
 			.map(FoodSearchItemResponse::from)
 			.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "food not found"));

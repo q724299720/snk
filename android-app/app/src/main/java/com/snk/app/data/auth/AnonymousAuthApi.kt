@@ -3,6 +3,7 @@ package com.snk.app.data.auth
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import retrofit2.http.Body
+import retrofit2.http.Header
 import retrofit2.http.POST
 
 interface AnonymousAuthApi {
@@ -13,6 +14,7 @@ interface AnonymousAuthApi {
 
     @POST("/api/auth/recovery-code")
     suspend fun getOrCreateRecoveryCode(
+        @Header("Authorization") authorization: String,
         @Body request: RecoveryCodeRequest,
     ): RecoveryCodeResponse
 

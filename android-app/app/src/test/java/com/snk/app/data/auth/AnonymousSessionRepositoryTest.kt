@@ -20,6 +20,7 @@ class AnonymousSessionRepositoryTest {
     private lateinit var server: MockWebServer
     private lateinit var repository: AnonymousSessionRepository
     private lateinit var store: FakeInstallationIdStore
+    private var pendingDrafts = false
 
     @Before
     fun setUp() {
@@ -42,6 +43,7 @@ class AnonymousSessionRepositoryTest {
                 .build()
                 .create(AnonymousAuthApi::class.java),
             installationIdStore = store,
+            hasPendingDrafts = { pendingDrafts },
         )
     }
 
@@ -97,6 +99,44 @@ class AnonymousSessionRepositoryTest {
 
         assertTrue(result.toString(), result is AnonymousSessionResult.Cached)
         assertEquals(99L, (result as AnonymousSessionResult.Cached).session.userId)
+    }
+
+    @Test
+    fun `issuing a recovery code uses the current installation and handles rejected ownership`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(401))
+
+        val result = repository.getOrCreateRecoveryCode(42L)
+
+        val request = server.takeRequest()
+        assertEquals("/api/auth/recovery-code", request.path)
+        assertEquals("Bearer installation-1", request.getHeader("Authorization"))
+        assertTrue((result as RecoveryCodeResult.Failure).message.contains("验证"))
+    }
+
+    @Test
+    fun `conflicting recovery keeps the current session`() = runTest {
+        val original = AnonymousSession(42L, "anonymous", "installation-1", false, "", "")
+        store.cachedSession = original
+        server.enqueue(MockResponse().setResponseCode(409))
+
+        val result = repository.recoverAccountByCode("ABCD-EFGH")
+
+        assertTrue((result as AnonymousSessionResult.Failure).reason.contains("已有数据"))
+        assertEquals(original, repository.getCachedSessionFast())
+        assertEquals(null, server.takeRequest().getHeader("Authorization"))
+    }
+
+    @Test
+    fun `recovery with outstanding local uploads keeps the session without contacting server`() = runTest {
+        val original = AnonymousSession(42L, "anonymous", "installation-1", false, "", "")
+        store.cachedSession = original
+        pendingDrafts = true
+
+        val result = repository.recoverAccountByCode("ABCD-EFGH")
+
+        assertTrue((result as AnonymousSessionResult.Failure).reason.contains("先在草稿中完成同步"))
+        assertEquals(0, server.requestCount)
+        assertEquals(original, repository.getCachedSessionFast())
     }
 
     private class FakeInstallationIdStore(

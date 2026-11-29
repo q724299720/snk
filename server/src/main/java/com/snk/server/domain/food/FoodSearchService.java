@@ -1,5 +1,8 @@
 package com.snk.server.domain.food;
 
+import com.snk.server.domain.user.AnonymousDevice;
+import com.snk.server.infrastructure.persistence.user.UserRepository;
+import org.springframework.transaction.annotation.Transactional;
 import com.snk.server.infrastructure.persistence.food.FoodItemEntity;
 import com.snk.server.infrastructure.persistence.food.FoodItemRepository;
 import com.snk.server.infrastructure.persistence.food.FoodSearchProjection;
@@ -19,7 +22,10 @@ public class FoodSearchService {
 
 	private final FoodItemRepository foodItemRepository;
 
-	public FoodSearchService(FoodItemRepository foodItemRepository) {
+	private final UserRepository userRepository;
+
+	public FoodSearchService(FoodItemRepository foodItemRepository, UserRepository userRepository) {
+		this.userRepository = userRepository;
 		this.foodItemRepository = foodItemRepository;
 	}
 
@@ -37,10 +43,16 @@ public class FoodSearchService {
 	}
 
 	public Optional<FoodSearchItem> lookupByBarcode(String rawBarcode) {
-		return lookupByBarcode(rawBarcode, null);
+		return findBarcode(rawBarcode, null);
 	}
 
-	public Optional<FoodSearchItem> lookupByBarcode(String rawBarcode, Long userId) {
+	@Transactional
+	public Optional<FoodSearchItem> lookupByBarcode(String rawBarcode, Long userId, String authorization) {
+		AnonymousDevice.requireOwner(userRepository, userId, authorization);
+		return findBarcode(rawBarcode, userId);
+	}
+
+	private Optional<FoodSearchItem> findBarcode(String rawBarcode, Long userId) {
 		String barcode = rawBarcode == null ? "" : rawBarcode.trim();
 		if (barcode.isBlank()) {
 			return Optional.empty();

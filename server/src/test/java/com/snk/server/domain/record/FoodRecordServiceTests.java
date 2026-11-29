@@ -1,9 +1,11 @@
 package com.snk.server.domain.record;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.snk.server.domain.food.CreateManualFoodItemCommand;
@@ -583,18 +585,34 @@ class FoodRecordServiceTests {
 	}
 
 	@Test
+	void hiddenMergeTargetCannotReceiveAnyRecords() {
+		when(userRepository.lockActiveAnonymousOwner(100L, "my-device")).thenReturn(Optional.of(new UserEntity()));
+		assertThatThrownBy(() -> foodRecordService.mergeUserFoodRecords(100L, "Bearer my-device", 201L, 202L))
+			.isInstanceOfSatisfying(ResponseStatusException.class, error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND));
+		verifyNoInteractions(foodRecordRepository);
+	}
+
+	@Test
+	void mismatchedDeviceCannotReassignRecords() {
+		assertThatThrownBy(() -> foodRecordService.mergeUserFoodRecords(100L, "Bearer other", 201L, 202L))
+			.isInstanceOfSatisfying(ResponseStatusException.class, error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED));
+		verifyNoInteractions(foodItemRepository, foodRecordRepository);
+	}
+
+	@Test
 	void shouldMergeUserFoodRecordsAndAllowWishlistVerdict() throws Exception {
 		FoodItemEntity source = new FoodItemEntity();
 		setFoodItemId(source, 201L);
 		FoodItemEntity target = new FoodItemEntity();
 		setFoodItemId(target, 202L);
 
-		when(foodItemRepository.findById(201L)).thenReturn(Optional.of(source));
-		when(foodItemRepository.findById(202L)).thenReturn(Optional.of(target));
+		when(foodItemRepository.getReferenceById(201L)).thenReturn(source);
+		when(foodItemRepository.findVisibleMergeTarget(202L, 100L)).thenReturn(Optional.of(target));
 		when(foodRecordRepository.reassignUserRecordsFoodItem(eq(100L), eq(source), eq(target), any()))
 			.thenReturn(2);
 
-		int migrated = foodRecordService.mergeUserFoodRecords(100L, 201L, 202L);
+		when(userRepository.lockActiveAnonymousOwner(100L, "my-device")).thenReturn(Optional.of(new UserEntity()));
+		int migrated = foodRecordService.mergeUserFoodRecords(100L, "Bearer my-device", 201L, 202L);
 		assertThat(migrated).isEqualTo(2);
 	}
 

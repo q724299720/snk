@@ -32,6 +32,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.http.HttpHeaders;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -170,9 +172,12 @@ public class FoodRecordController {
 	}
 
 	@PostMapping("/merge-food")
-	public MergeUserFoodRecordsResponse mergeUserFoodRecords(@Valid @RequestBody MergeUserFoodRecordsRequest request) {
+	public MergeUserFoodRecordsResponse mergeUserFoodRecords(
+		@Valid @RequestBody MergeUserFoodRecordsRequest request,
+		@RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization
+	) {
 		int migrated = foodRecordService.mergeUserFoodRecords(
-			request.userId(),
+			request.userId(), authorization,
 			request.sourceFoodItemId(),
 			request.targetFoodItemId()
 		);

@@ -163,7 +163,7 @@ class FoodSearchControllerTests {
 	void shouldReturnNotFoundWhenBarcodeMisses() throws Exception {
 		when(foodSearchService.lookupByBarcode(eq("0000000000000"))).thenReturn(Optional.empty());
 
-		mockMvc.perform(get("/api/foods/barcode/0000000000000"))
+		mockMvc.perform(get("/api/foods/barcode/0000000000000").param("userId", "7"))
 			.andExpect(status().isNotFound());
 	}
 

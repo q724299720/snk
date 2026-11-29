@@ -11,6 +11,9 @@ interface FoodRecordDraftDao {
     @Query("SELECT * FROM food_record_drafts ORDER BY updated_at DESC")
     fun observeAll(): Flow<List<FoodRecordDraftEntity>>
 
+    @Query("SELECT EXISTS(SELECT 1 FROM food_record_drafts WHERE sync_status != 'SYNCED')")
+    suspend fun hasPendingDrafts(): Boolean
+
     @Query("SELECT * FROM food_record_drafts WHERE id = :draftId LIMIT 1")
     suspend fun findById(draftId: Long): FoodRecordDraftEntity?
 
