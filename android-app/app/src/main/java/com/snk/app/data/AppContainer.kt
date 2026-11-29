@@ -53,6 +53,7 @@ class AppContainer(context: Context) {
         "snk-local.db",
     )
         .addMigrations(SnkDatabase.MIGRATION_1_2, SnkDatabase.MIGRATION_2_3)
+        .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
         .build()
     private val draftSyncScheduler = DraftSyncScheduler(context)
 

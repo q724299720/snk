@@ -122,6 +122,7 @@ fun DiscoverScreen(
 
             is FoodRecordHistoryResult.Failure -> item {
                 Card(
+                    modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = CardWhite),
                 ) {

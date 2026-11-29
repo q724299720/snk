@@ -281,7 +281,7 @@ fun QuickRecordScreen(
                                 value = foodName,
                                 onValueChange = { foodName = it },
                                 modifier = Modifier.weight(1f),
-                                placeholder = { Text("输入零食名称，如：乐事青柠味薯片") },
+                                placeholder = { Text("零食名称（如：乐事青柠味）", maxLines = 1) },
                                 singleLine = true,
                                 enabled = !isSaving,
                                 shape = RoundedCornerShape(14.dp),
@@ -503,10 +503,11 @@ fun QuickRecordScreen(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (selectedPhotoUri != null) "实拍配图" else "拍张包装图（选填）",
+                            text = if (selectedPhotoUri != null) "实拍配图" else "包装实拍（选填）",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium,
                             color = EspressoText,
+                            maxLines = 1,
                         )
                         photoStatusMessage?.let { status ->
                             Surface(
